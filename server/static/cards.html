@@ -173,17 +173,17 @@
                                 <option :value="div" x-text="div"></option>
                             </template>
                         </select>
-                        <select x-model="filterLevel" @change="page = 1; fetchCards()" style="max-width: 160px;" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white truncate">
+                        <!-- <select x-model="filterLevel" @change="page = 1; fetchCards()" style="max-width: 160px;" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white truncate">
                             <option value="">Semua Level</option>
                             <template x-for="lvl in getUniqueLevels()" :key="'flvl-'+lvl">
                                 <option :value="lvl" x-text="lvl"></option>
                             </template>
-                        </select>
-                        <select x-show="doors.length > 0" x-model="filterDoorMode" @change="page = 1; fetchCards()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                        </select> -->
+                        <!-- <select x-show="doors.length > 0" x-model="filterDoorMode" @change="page = 1; fetchCards()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
                             <option value="">Semua Akses Pintu</option>
                             <option value="denied">Ada Pintu Ditolak (⛔)</option>
                             <option value="unscheduled">Jadwal Tanpa Jam (⚠️)</option>
-                        </select>
+                        </select> -->
                         <select x-model="filterStatus" @change="page = 1; fetchCards()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
                             <option value="">Semua Status</option>
                             <option value="true">Aktif</option>
