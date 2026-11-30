@@ -180,7 +180,7 @@
                                             <span x-text="door.esp_id" class="font-semibold text-gray-700"></span>
                                             <span x-show="door.mac_address" class="text-gray-400 font-mono" style="font-size: 10px;" x-text="'(' + door.mac_address + ')'"></span>
                                         </p>
-                                        <p class="flex items-center justify-between gap-2">
+                                        <!-- <p class="flex items-center justify-between gap-2">
                                             <span class="flex items-center gap-2">
                                                 <i class="fas fa-shield-alt w-3"></i>
                                                 <span>Mode:</span>
@@ -189,7 +189,7 @@
                                                       x-text="door.access_mode === 'restricted' ? 'Terbatas' : 'Default'"></span>
                                             </span>
                                             <span class="text-gray-600 font-medium" x-text="(door.allowed_cards_count || 0) + ' berakses'"></span>
-                                        </p>
+                                        </p> -->
                                         <p class="flex items-center gap-2"><i class="fas fa-wifi w-3"></i> <span x-text="door.wifi_rssi ? door.wifi_rssi + ' dBm' : '-'"></span></p>
                                         <p class="flex items-center gap-2"><i class="fas fa-clock w-3"></i> <span x-text="formatTime(door.last_heartbeat)"></span></p>
                                     </div>
