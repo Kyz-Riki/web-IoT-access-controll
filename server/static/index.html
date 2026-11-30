@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/static/css/all.min.css">
     <style>
         body { font-family: 'Open Sans', sans-serif; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 
     <script>
@@ -57,8 +58,8 @@
         </aside>
 
         <!-- Main Content Area -->
-        <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-            <div class="mx-auto max-w-6xl space-y-6">
+        <main class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 lg:p-6">
+            <div class="mx-auto max-w-7xl space-y-5">
                 <!-- Header -->
                 <div class="flex justify-between items-end">
                     <div>
@@ -193,51 +194,59 @@
                         </div>
                     </div>
 
-                    <!-- Live Feed Table -->
-                    <div class="lg:col-span-2 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                        <div class="px-6 py-5 border-b border-gray-200">
+                    <!-- Live Feed Table (Fixed Layout — Tanpa Scroll Horizontal) -->
+                    <div class="lg:col-span-2 bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden min-w-0">
+                        <div class="px-5 py-4 border-b border-gray-200">
                             <h2 class="text-lg font-semibold text-gray-900">Aktivitas Terkini</h2>
-                            <p class="text-sm text-gray-500">Live feed log penggunaan kartu RFID</p>
+                            <p class="text-xs text-gray-500">Live feed log penggunaan kartu RFID</p>
                         </div>
-                        <div class="overflow-x-auto">
-                            <table class="min-w-full divide-y divide-gray-200">
-                                <thead class="bg-gray-50">
-                                    <tr>
-                                        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Waktu</th>
-                                        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Identitas</th>
-                                        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Pintu</th>
-                                        <th class="px-6 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="bg-white divide-y divide-gray-200">
-                                    <template x-for="log in recentLogs" :key="log.timestamp + log.uid">
-                                        <tr class="hover:bg-gray-50 transition-colors">
-                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500" x-text="formatDateTime(log.timestamp)"></td>
-                                            <td class="px-6 py-4 whitespace-nowrap">
-                                                <div class="text-sm font-semibold text-gray-900" x-text="log.employee_name || log.card_holder"></div>
-                                                <div class="flex items-center gap-1.5 mt-0.5">
-                                                    <span x-show="log.division" class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700" x-text="log.division"></span>
-                                                    <span class="text-xs font-mono text-gray-400" x-text="log.uid"></span>
-                                                </div>
-                                            </td>
-                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500" x-text="log.door_name"></td>
-                                            <td class="px-6 py-4 whitespace-nowrap">
-                                                <span class="px-2.5 py-1 inline-flex text-xs font-semibold rounded-md"
-                                                      :class="log.status === 'granted' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'">
-                                                    <span x-text="log.status === 'granted' ? 'Granted' : 'Denied'"></span>
-                                                </span>
-                                                <div x-show="log.status === 'denied'" class="text-xs text-red-500 mt-1 italic" x-text="log.denied_reason"></div>
-                                            </td>
-                                        </tr>
-                                    </template>
-                                    <tr x-show="recentLogs.length === 0">
-                                        <td colspan="4" class="px-6 py-8 text-center text-sm text-gray-500">
-                                            Belum ada aktivitas hari ini.
+                        <table class="w-full table-fixed divide-y divide-gray-200">
+                            <colgroup>
+                                <col style="width: 22%;">
+                                <col style="width: 42%;">
+                                <col style="width: 18%;">
+                                <col style="width: 18%;">
+                            </colgroup>
+                            <thead class="bg-gray-50">
+                                <tr>
+                                    <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Waktu</th>
+                                    <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Identitas</th>
+                                    <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Pintu</th>
+                                    <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody class="bg-white divide-y divide-gray-200">
+                                <template x-for="log in recentLogs" :key="log.timestamp + log.uid">
+                                    <tr class="hover:bg-gray-50 transition-colors">
+                                        <td class="px-3 py-2.5 text-xs text-gray-500">
+                                            <div class="truncate" :title="formatDateTime(log.timestamp)" x-text="formatDateTime(log.timestamp)"></div>
+                                        </td>
+                                        <td class="px-3 py-2.5">
+                                            <div class="text-xs font-semibold text-gray-900 truncate" :title="log.employee_name || log.card_holder" x-text="log.employee_name || log.card_holder"></div>
+                                            <div class="flex items-center gap-1.5 mt-0.5 min-w-0">
+                                                <span x-show="log.division" class="inline-block truncate px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700" style="max-width: 65%;" :title="log.division" x-text="log.division"></span>
+                                                <span class="text-xs font-mono text-gray-400 truncate flex-shrink-0" :title="log.uid" x-text="log.uid"></span>
+                                            </div>
+                                        </td>
+                                        <td class="px-3 py-2.5 text-xs text-gray-600">
+                                            <div class="truncate" :title="log.door_name" x-text="log.door_name"></div>
+                                        </td>
+                                        <td class="px-3 py-2.5">
+                                            <span class="px-2 py-0.5 inline-flex text-xs font-semibold rounded"
+                                                  :class="log.status === 'granted' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'">
+                                                <span x-text="log.status === 'granted' ? 'Granted' : 'Denied'"></span>
+                                            </span>
+                                            <div x-show="log.status === 'denied'" class="text-xs text-red-500 mt-0.5 italic truncate" :title="log.denied_reason" x-text="log.denied_reason"></div>
                                         </td>
                                     </tr>
-                                </tbody>
-                            </table>
-                        </div>
+                                </template>
+                                <tr x-show="recentLogs.length === 0">
+                                    <td colspan="4" class="px-6 py-8 text-center text-sm text-gray-500">
+                                        Belum ada aktivitas hari ini.
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                 </div>
             </div>

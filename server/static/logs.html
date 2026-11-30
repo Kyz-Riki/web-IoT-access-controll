@@ -11,6 +11,7 @@
     <link rel="stylesheet" href="/static/css/all.min.css">
     <style>
         body { font-family: 'Open Sans', sans-serif; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 
     <script>
@@ -57,14 +58,14 @@
         </aside>
 
         <!-- Main Content Area -->
-        <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-            <div class="mx-auto max-w-6xl space-y-6">
+        <main class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 lg:p-6">
+            <div class="mx-auto max-w-7xl space-y-5">
                 
                 <!-- Header -->
                 <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
                         <h1 class="text-2xl font-bold tracking-tight text-gray-900">Riwayat Akses</h1>
-                        <p class="text-gray-500">Catatan aktivitas setiap kali kartu RFID di-tap di reader.</p>
+                        <p class="text-gray-500 text-sm">Catatan aktivitas setiap kali kartu RFID di-tap di reader.</p>
                     </div>
                     <button @click="exportCSV()" class="flex-shrink-0 px-4 py-2 flex items-center gap-2 text-sm font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 hover:text-green-600 transition-colors shadow-sm">
                         <i class="fas fa-file-csv"></i>
@@ -73,18 +74,18 @@
                 </div>
 
                 <!-- Filters -->
-                <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex flex-wrap gap-4 items-end">
-                    <div class="flex-1 min-w-[200px]">
+                <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-wrap gap-3 items-end">
+                    <div class="flex-1" style="min-width: 200px;">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Pencarian</label>
                         <div class="relative">
-                            <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
-                            <input type="text" x-model="search" @input.debounce.500ms="page = 1; fetchLogs()" placeholder="Cari nama / divisi / UID..." class="pl-9 pr-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-full">
+                            <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 text-xs"></i>
+                            <input type="text" x-model="search" @input.debounce.500ms="page = 1; fetchLogs()" placeholder="Cari nama / divisi / UID..." class="pl-8 pr-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full">
                         </div>
                     </div>
                     
                     <div class="w-full sm:w-auto">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Status</label>
-                        <select x-model="filterStatus" @change="fetchLogs()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto">
+                        <select x-model="filterStatus" @change="page = 1; fetchLogs()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto bg-white">
                             <option value="">Semua Status</option>
                             <option value="granted">Granted (Berhasil)</option>
                             <option value="denied">Denied (Ditolak)</option>
@@ -93,72 +94,84 @@
 
                     <div class="w-full sm:w-auto">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Dari Tanggal</label>
-                        <input type="date" x-model="dateFrom" @change="fetchLogs()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto text-gray-600">
+                        <input type="date" x-model="dateFrom" @change="page = 1; fetchLogs()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto text-gray-600">
                     </div>
 
                     <div class="w-full sm:w-auto">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Sampai Tanggal</label>
-                        <input type="date" x-model="dateTo" @change="fetchLogs()" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto text-gray-600">
+                        <input type="date" x-model="dateTo" @change="page = 1; fetchLogs()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto text-gray-600">
                     </div>
                 </div>
 
-                <!-- Table -->
+                <!-- Table (Fixed Layout — Tanpa Scroll Horizontal) -->
                 <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                    <div class="px-6 py-4 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
-                        <span class="text-sm font-medium text-gray-700">Menampilkan <span x-text="logs.length" class="text-gray-900 font-bold"></span> dari <span x-text="totalData" class="text-gray-900 font-bold"></span> data riwayat</span>
+                    <div class="px-4 py-3 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
+                        <span class="text-xs font-medium text-gray-700">Menampilkan <span x-text="logs.length" class="text-gray-900 font-bold"></span> dari <span x-text="totalData" class="text-gray-900 font-bold"></span> data riwayat</span>
                     </div>
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full divide-y divide-gray-200">
-                            <thead class="bg-white">
-                                <tr>
-                                    <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Waktu</th>
-                                    <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">UID</th>
-                                    <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Nama Karyawan &amp; Divisi</th>
-                                    <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Level Akses</th>
-                                    <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Pintu</th>
-                                    <th class="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Status Akses</th>
-                                </tr>
-                            </thead>
-                            <tbody class="bg-white divide-y divide-gray-100">
-                                <template x-for="log in logs" :key="log.id">
-                                    <tr class="hover:bg-gray-50 transition-colors">
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600" x-text="formatDateTime(log.timestamp)"></td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm font-mono text-gray-500 bg-gray-50/50" x-text="log.uid"></td>
-                                        <td class="px-6 py-4 whitespace-nowrap">
-                                            <div class="text-sm font-bold text-gray-900" x-text="log.employee_name || log.card_holder || 'Unknown User'"></div>
-                                            <div class="mt-0.5" x-show="log.division">
-                                                <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100" x-text="log.division"></span>
-                                            </div>
-                                        </td>
-                                        <td class="px-6 py-4 whitespace-nowrap">
-                                            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-700" x-text="log.access_level || '-'"></span>
-                                        </td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-600" x-text="log.door_name"></td>
-                                        <td class="px-6 py-4 whitespace-nowrap">
-                                            <span class="px-2.5 py-1 inline-flex text-xs font-semibold rounded-md border"
-                                                  :class="log.status === 'granted' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'">
-                                                <i class="fas mr-1.5 mt-0.5" :class="log.status === 'granted' ? 'fa-check' : 'fa-times'"></i>
-                                                <span x-text="log.status === 'granted' ? 'GRANTED' : 'DENIED'"></span>
-                                            </span>
-                                            <div x-show="log.status === 'denied'" class="text-xs text-red-500 mt-1.5 ml-1 italic" x-text="formatReason(log.denied_reason)"></div>
-                                        </td>
-                                    </tr>
-                                </template>
-                                <tr x-show="logs.length === 0">
-                                    <td colspan="6" class="px-6 py-12 text-center text-gray-500">
-                                        <i class="fas fa-search text-4xl mb-3 text-gray-300 block"></i>
-                                        Tidak ada data log yang sesuai dengan filter.
+                    <table class="w-full table-fixed divide-y divide-gray-200">
+                        <colgroup>
+                            <col style="width: 17%;">
+                            <col style="width: 12%;">
+                            <col style="width: 27%;">
+                            <col style="width: 17%;">
+                            <col style="width: 13%;">
+                            <col style="width: 14%;">
+                        </colgroup>
+                        <thead class="bg-white">
+                            <tr>
+                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Waktu</th>
+                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">UID</th>
+                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Nama Karyawan &amp; Divisi</th>
+                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Level Akses</th>
+                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Pintu</th>
+                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody class="bg-white divide-y divide-gray-100">
+                            <template x-for="log in logs" :key="log.id">
+                                <tr class="hover:bg-gray-50 transition-colors">
+                                    <td class="px-3 py-2.5 text-xs text-gray-600">
+                                        <div class="truncate" :title="formatDateTime(log.timestamp)" x-text="formatDateTime(log.timestamp)"></div>
+                                    </td>
+                                    <td class="px-3 py-2.5 text-xs font-mono text-gray-500 bg-gray-50">
+                                        <div class="truncate" :title="log.uid" x-text="log.uid"></div>
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        <div class="text-xs font-bold text-gray-900 truncate" :title="log.employee_name || log.card_holder || 'Unknown User'" x-text="log.employee_name || log.card_holder || 'Unknown User'"></div>
+                                        <div class="mt-0.5" x-show="log.division">
+                                            <span class="inline-block max-w-full truncate px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100 align-middle" :title="log.division" x-text="log.division"></span>
+                                        </div>
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        <span class="inline-block max-w-full truncate px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-700 align-middle" :title="log.access_level || '-'" x-text="log.access_level || '-'"></span>
+                                    </td>
+                                    <td class="px-3 py-2.5 text-xs text-gray-600">
+                                        <div class="truncate" :title="log.door_name" x-text="log.door_name"></div>
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        <span class="px-2 py-0.5 inline-flex items-center text-xs font-semibold rounded border"
+                                              :class="log.status === 'granted' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'">
+                                            <i class="fas mr-1" :class="log.status === 'granted' ? 'fa-check' : 'fa-times'"></i>
+                                            <span x-text="log.status === 'granted' ? 'GRANTED' : 'DENIED'"></span>
+                                        </span>
+                                        <div x-show="log.status === 'denied'" class="text-xs text-red-500 mt-1 italic truncate" :title="formatReason(log.denied_reason)" x-text="formatReason(log.denied_reason)"></div>
                                     </td>
                                 </tr>
-                            </tbody>
-                        </table>
-                    </div>
+                            </template>
+                            <tr x-show="logs.length === 0">
+                                <td colspan="6" class="px-6 py-10 text-center text-gray-500 text-sm">
+                                    <i class="fas fa-search text-4xl mb-3 text-gray-300 block"></i>
+                                    Tidak ada data log yang sesuai dengan filter.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
                     
                     <!-- Pagination -->
-                    <div class="bg-gray-50 px-6 py-4 border-t border-gray-200 flex items-center justify-between">
-                        <button @click="page > 1 && (page--, fetchLogs())" :disabled="page === 1" class="px-3 py-1.5 border border-gray-300 rounded-md text-sm font-medium bg-white text-gray-700 disabled:opacity-50 hover:bg-gray-50 shadow-sm transition">Sebelumnya</button>
-                        <span class="text-sm text-gray-600 font-medium">Halaman <span x-text="page"></span></span>
-                        <button @click="logs.length === perPage && (page++, fetchLogs())" :disabled="logs.length < perPage" class="px-3 py-1.5 border border-gray-300 rounded-md text-sm font-medium bg-white text-gray-700 disabled:opacity-50 hover:bg-gray-50 shadow-sm transition">Selanjutnya</button>
+                    <div class="bg-gray-50 px-4 py-3 border-t border-gray-200 flex items-center justify-between">
+                        <button @click="page > 1 && (page--, fetchLogs())" :disabled="page === 1" class="px-3 py-1.5 border border-gray-300 rounded-md text-xs font-medium bg-white text-gray-700 hover:bg-gray-50 shadow-sm transition">Sebelumnya</button>
+                        <span class="text-xs text-gray-600 font-medium">Halaman <span x-text="page"></span></span>
+                        <button @click="logs.length === perPage && (page++, fetchLogs())" :disabled="logs.length < perPage" class="px-3 py-1.5 border border-gray-300 rounded-md text-xs font-medium bg-white text-gray-700 hover:bg-gray-50 shadow-sm transition">Selanjutnya</button>
                     </div>
                 </div>
 
