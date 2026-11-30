@@ -1,11 +1,19 @@
 from fastapi import APIRouter, Depends
 from datetime import datetime
+from typing import Optional
 import aiosqlite
 import hashlib
 import json
 from auth import require_role
 
 from database import get_db, now_local, WIB
+from access_logic import (
+    load_access_context,
+    resolve_door,
+    is_admin_level,
+    is_within_schedule_rules,
+    normalize_key,
+)
 from models import (
     EspTapRequest, EspTapResponse,
     EspHeartbeatRequest, EspDoorStatusRequest
@@ -134,58 +142,87 @@ async def handle_register_scan(
 #  GET — Whitelist + Schedules untuk ESP32
 # ============================================
 
-async def _build_whitelist_payload(db: aiosqlite.Connection) -> dict:
+async def _build_whitelist_payload(db: aiosqlite.Connection, door: Optional[dict] = None) -> dict:
     """
-    Bangun payload whitelist kompak untuk ESP32 beserta hash versi deterministik.
-    Nama level akses non-admin dipetakan otomatis ke kode singkat ("S1", "S2", ...)
-    agar aman dari batas buffer 11 karakter di ESP32 dan menghemat RAM/NVS.
+    Bangun payload whitelist kompak khusus untuk 1 pintu (door) beserta hash versi deterministik.
+    - Admin selalu disertakan (24/7 semua pintu).
+    - Kartu yang tidak berhak masuk di pintu ini (no_door_access) TIDAK dikirim ke ESP32.
+    - Hanya rule jadwal yang berlaku dan dipakai di pintu ini yang dikirim (hemat RAM/NVS ESP32).
+    - Nama level non-admin dipetakan ke kode singkat deterministik ("S1", "S2", ...) per pintu.
     """
+    ctx = await load_access_context(db)
+
     cursor = await db.execute(
-        """SELECT uid, access_level, is_active FROM cards
+        """SELECT id, uid, card_holder, division, access_level, is_active FROM cards
            WHERE is_active = 1 AND uid IS NOT NULL AND TRIM(uid) != ''
            ORDER BY uid ASC"""
     )
-    card_rows = await cursor.fetchall()
+    card_rows = [dict(r) for r in await cursor.fetchall()]
 
-    cursor = await db.execute(
-        """SELECT access_level, days, time_start, time_end, is_active FROM schedules
-           WHERE is_active = 1
-           ORDER BY LOWER(access_level) ASC, days ASC, time_start ASC, time_end ASC"""
-    )
-    schedule_rows = await cursor.fetchall()
+    allowed_cards: list[tuple[str, str, list[dict]]] = []
+    if door is not None:
+        for crow in card_rows:
+            ev = ctx.evaluate_card_at_door(crow, door)
+            if not ev["allowed"]:
+                continue
+            eff_level = (ev["access_level"] or crow["access_level"] or "").strip()
+            allowed_cards.append((crow["uid"], eff_level, ev["matching_rules"]))
+    else:
+        # Fallback jika ESP32 belum terdaftar di tabel doors
+        for crow in card_rows:
+            lvl = (crow["access_level"] or "").strip()
+            if is_admin_level(lvl):
+                allowed_cards.append((crow["uid"], "admin", []))
+            else:
+                has_any, rules = ctx.get_door_schedule_rules(lvl, None)
+                if has_any and not rules:
+                    continue
+                allowed_cards.append((crow["uid"], lvl, rules))
 
-    unique_levels = sorted({
-        (r["access_level"] or "").strip().lower()
-        for r in (*schedule_rows, *card_rows)
-        if (r["access_level"] or "").strip() and (r["access_level"] or "").strip().lower() != "admin"
-    })
+    # Kumpulkan hanya level non-admin yang benar-benar dipakai di pintu ini
+    used_levels_map: dict[str, list[dict]] = {}
+    for _, eff_lvl, rules in allowed_cards:
+        key = normalize_key(eff_lvl)
+        if not key or key == "admin":
+            continue
+        if key not in used_levels_map:
+            used_levels_map[key] = rules
+
+    unique_levels = sorted(used_levels_map.keys())
     level_alias = {"admin": "admin"}
     for idx, lvl_key in enumerate(unique_levels, start=1):
         level_alias[lvl_key] = f"S{idx}"
 
     def _to_esp_level(raw_level: str) -> str:
-        key = (raw_level or "").strip().lower()
+        key = normalize_key(raw_level)
         return level_alias.get(key, "S0")
 
     cards = [
         {
-            "uid": row["uid"],
-            "access_level": _to_esp_level(row["access_level"]),
-            "is_active": bool(row["is_active"])
+            "uid": uid,
+            "access_level": _to_esp_level(eff_lvl),
+            "is_active": True
         }
-        for row in card_rows
+        for uid, eff_lvl, _ in allowed_cards
     ]
 
-    schedules = [
-        {
-            "access_level": _to_esp_level(row["access_level"]),
-            "days": row["days"],
-            "time_start": row["time_start"],
-            "time_end": row["time_end"],
-            "is_active": bool(row["is_active"])
-        }
-        for row in schedule_rows
-    ]
+    # Kumpulkan rule jadwal unik untuk pintu ini secara deterministik
+    schedules_raw = []
+    for lvl_key in unique_levels:
+        alias = level_alias[lvl_key]
+        for rule in used_levels_map[lvl_key]:
+            schedules_raw.append({
+                "access_level": alias,
+                "days": rule["days"],
+                "time_start": rule["time_start"],
+                "time_end": rule["time_end"],
+                "is_active": True
+            })
+
+    schedules = sorted(
+        schedules_raw,
+        key=lambda r: (r["access_level"], r["days"], r["time_start"], r["time_end"])
+    )
 
     canonical = json.dumps({"cards": cards, "schedules": schedules}, sort_keys=True, separators=(",", ":"))
     version = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:12]
@@ -198,8 +235,9 @@ async def get_whitelist(
     esp_id: str = "esp-01",
     db: aiosqlite.Connection = Depends(get_db)
 ):
-    """ESP32 ambil daftar kartu aktif yang sudah memiliki UID + jadwal + hash versi."""
-    return await _build_whitelist_payload(db)
+    """ESP32 ambil daftar kartu aktif & jadwal khusus untuk pintu (esp_id) tersebut + hash versi."""
+    door = await resolve_door(db, esp_id=esp_id)
+    return await _build_whitelist_payload(db, door)
 
 # ============================================
 #  POST — Tap event dari ESP32
@@ -212,16 +250,20 @@ async def handle_tap(
 ):
     """
     ESP32 kirim tap event.
-    - Jika validated_locally=false → server validasi dan respond grant/deny
-    - Jika validated_locally=true → ESP sudah validasi, server hanya log
+    - Jika validated_locally=false → server validasi per pintu dan respond grant/deny
+    - Jika validated_locally=true → ESP sudah validasi (offline/push button), server simpan log akurat per pintu
     """
     uid = tap.uid.upper()
+    door = await resolve_door(db, esp_id=tap.esp_id, door_name=tap.door_name)
+    door_id = door["id"] if door else None
+    door_display_name = (door["name"] if door else None) or tap.door_name
 
     # Jika ESP sudah validasi sendiri (offline mode / push button), cukup simpan log
     if tap.validated_locally:
         card_holder = None
         division = None
         real_access_level = tap.access_level
+        log_reason = tap.reason
 
         if uid == "BUTTON" or (tap.reason or "").strip().lower() == "manual_unlock":
             card_holder = "Push Button (Tombol Keluar)"
@@ -229,68 +271,103 @@ async def handle_tap(
             real_access_level = "Manual"
         else:
             cursor = await db.execute(
-                "SELECT card_holder, division, access_level FROM cards WHERE uid = ?", (uid,)
+                "SELECT * FROM cards WHERE uid = ?", (uid,)
             )
             row = await cursor.fetchone()
             if row:
-                card_holder = row["card_holder"]
-                division = row["division"] if "division" in row.keys() else None
-                real_access_level = row["access_level"]
+                card_dict = dict(row)
+                card_holder = card_dict["card_holder"]
+                division = card_dict.get("division")
+                real_access_level = card_dict["access_level"]
 
-        await _save_log(db, uid, card_holder, division, real_access_level, tap.status, tap.reason, tap.door_name)
+                if door is not None:
+                    ctx = await load_access_context(db)
+                    ev = ctx.evaluate_card_at_door(card_dict, door)
+                    if ev["access_level"]:
+                        real_access_level = ev["access_level"]
+                    # Jika ESP32 offline mengira 'unregistered' padahal kartu ada di DB tapi dibatasi di pintu ini
+                    if (log_reason or "").strip().lower() == "unregistered" and not ev["allowed"]:
+                        log_reason = "no_door_access"
+
+        await _save_log(db, uid, card_holder, division, real_access_level, tap.status, log_reason, door_display_name, door_id)
 
         # Update last_activity pada pintu
-        await db.execute(
-            "UPDATE doors SET last_activity = ? WHERE esp_id = ?",
-            (now_local(), tap.esp_id)
-        )
+        if door_id is not None:
+            await db.execute("UPDATE doors SET last_activity = ? WHERE id = ?", (now_local(), door_id))
+        else:
+            await db.execute("UPDATE doors SET last_activity = ? WHERE esp_id = ?", (now_local(), tap.esp_id))
         await db.commit()
 
         # Push ke WebSocket
-        await _broadcast_tap(uid, card_holder, division, tap.status, tap.reason or "", tap.door_name)
+        await _broadcast_tap(uid, card_holder, division, tap.status, log_reason or "", door_display_name, door_id)
 
-        return EspTapResponse(action=tap.status or "deny", reason=tap.reason or "", card_holder=card_holder or "")
+        return EspTapResponse(action=tap.status or "deny", reason=log_reason or "", card_holder=card_holder or "")
 
-    # === Server validasi ===
+    # === Server validasi (Real-time Online) ===
 
     # 1. Cek apakah kartu terdaftar
     cursor = await db.execute(
         "SELECT * FROM cards WHERE uid = ?", (uid,)
     )
-    card = await cursor.fetchone()
+    card_row = await cursor.fetchone()
 
-    if not card:
-        await _save_log(db, uid, None, None, None, "denied", "unregistered", tap.door_name)
-        await _broadcast_tap(uid, None, None, "denied", "unregistered", tap.door_name)
+    if not card_row:
+        await _save_log(db, uid, None, None, None, "denied", "unregistered", door_display_name, door_id)
+        await _broadcast_tap(uid, None, None, "denied", "unregistered", door_display_name, door_id)
         return EspTapResponse(action="deny", reason="unregistered")
 
+    card = dict(card_row)
     card_holder = card["card_holder"]
-    division = card["division"] if "division" in card.keys() else None
-    access_level = card["access_level"]
+    division = card.get("division")
+    base_access_level = card["access_level"]
 
     # 2. Cek apakah kartu aktif
     if not card["is_active"]:
-        await _save_log(db, uid, card_holder, division, access_level, "denied", "blocked", tap.door_name)
-        await _broadcast_tap(uid, card_holder, division, "denied", "blocked", tap.door_name)
+        await _save_log(db, uid, card_holder, division, base_access_level, "denied", "blocked", door_display_name, door_id)
+        await _broadcast_tap(uid, card_holder, division, "denied", "blocked", door_display_name, door_id)
         return EspTapResponse(action="deny", reason="blocked", card_holder=card_holder)
 
-    # 3. Cek jadwal (admin selalu granted — case-insensitive)
-    if (access_level or "").strip().lower() != "admin":
-        in_schedule = await _check_schedule(db, access_level)
-        if not in_schedule:
-            await _save_log(db, uid, card_holder, division, access_level, "denied", "out_of_schedule", tap.door_name)
-            await _broadcast_tap(uid, card_holder, division, "denied", "out_of_schedule", tap.door_name)
-            return EspTapResponse(action="deny", reason="out_of_schedule", card_holder=card_holder)
+    # 3. Evaluasi akses per pintu (Admin wajib 24/7 semua pintu; non-admin cek manual -> divisi -> bawaan -> tautan jadwal)
+    ctx = await load_access_context(db)
+    effective_level = base_access_level
+
+    if door is not None:
+        ev = ctx.evaluate_card_at_door(card, door)
+        effective_level = ev["access_level"] or base_access_level
+
+        if not ev["allowed"]:
+            reason = ev["reason"] or "no_door_access"
+            await _save_log(db, uid, card_holder, division, effective_level, "denied", reason, door_display_name, door_id)
+            await _broadcast_tap(uid, card_holder, division, "denied", reason, door_display_name, door_id)
+            return EspTapResponse(action="deny", reason=reason, card_holder=card_holder)
+
+        if ev["source"] != "admin" and not is_admin_level(effective_level):
+            if ev["has_any_active_rule"] and not is_within_schedule_rules(ev["matching_rules"]):
+                await _save_log(db, uid, card_holder, division, effective_level, "denied", "out_of_schedule", door_display_name, door_id)
+                await _broadcast_tap(uid, card_holder, division, "denied", "out_of_schedule", door_display_name, door_id)
+                return EspTapResponse(action="deny", reason="out_of_schedule", card_holder=card_holder)
+    else:
+        # Fallback jika ESP32 belum terdaftar di tabel doors
+        if not is_admin_level(base_access_level):
+            has_any, rules = ctx.get_door_schedule_rules(base_access_level, None)
+            if has_any and not rules:
+                await _save_log(db, uid, card_holder, division, base_access_level, "denied", "no_door_access", door_display_name, door_id)
+                await _broadcast_tap(uid, card_holder, division, "denied", "no_door_access", door_display_name, door_id)
+                return EspTapResponse(action="deny", reason="no_door_access", card_holder=card_holder)
+            if has_any and not is_within_schedule_rules(rules):
+                await _save_log(db, uid, card_holder, division, base_access_level, "denied", "out_of_schedule", door_display_name, door_id)
+                await _broadcast_tap(uid, card_holder, division, "denied", "out_of_schedule", door_display_name, door_id)
+                return EspTapResponse(action="deny", reason="out_of_schedule", card_holder=card_holder)
 
     # 4. Granted!
-    await _save_log(db, uid, card_holder, division, access_level, "granted", None, tap.door_name)
-    await _broadcast_tap(uid, card_holder, division, "granted", "", tap.door_name)
+    await _save_log(db, uid, card_holder, division, effective_level, "granted", None, door_display_name, door_id)
+    await _broadcast_tap(uid, card_holder, division, "granted", "", door_display_name, door_id)
 
     # Update last_activity di door
-    await db.execute(
-        "UPDATE doors SET last_activity = ? WHERE esp_id = ?",
-        (now_local(), tap.esp_id)
-    )
+    if door_id is not None:
+        await db.execute("UPDATE doors SET last_activity = ? WHERE id = ?", (now_local(), door_id))
+    else:
+        await db.execute("UPDATE doors SET last_activity = ? WHERE esp_id = ?", (now_local(), tap.esp_id))
     await db.commit()
 
     return EspTapResponse(action="grant", card_holder=card_holder)
@@ -353,8 +430,9 @@ async def handle_heartbeat(
             "max_alloc_heap": hb.max_alloc_heap
         })
 
-    # Hitung hash versi whitelist terbaru agar ESP32 hanya unduh jika ada perubahan
-    wl_payload = await _build_whitelist_payload(db)
+    # Hitung hash versi whitelist terbaru khusus untuk pintu ini agar ESP32 hanya sync jika pintunya berubah
+    door_row = await resolve_door(db, esp_id=hb.esp_id)
+    wl_payload = await _build_whitelist_payload(db, door_row)
 
     return {"status": "ok", "whitelist_version": wl_payload["version"]}
 
@@ -400,50 +478,28 @@ async def handle_door_status(
 #  Private Helpers
 # ============================================
 
-async def _save_log(db, uid, card_holder, division, access_level, status, reason, door_name):
+async def _save_log(db, uid, card_holder, division, access_level, status, reason, door_name, door_id=None):
     """Simpan log akses ke database dengan timestamp WIB."""
     await db.execute(
-        """INSERT INTO access_logs (uid, card_holder, division, access_level, status, denied_reason, door_name, timestamp)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-        (uid, card_holder, division, access_level, status, reason, door_name, now_local())
+        """INSERT INTO access_logs (uid, card_holder, division, access_level, status, denied_reason, door_name, door_id, timestamp)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (uid, card_holder, division, access_level, status, reason, door_name, door_id, now_local())
     )
     await db.commit()
 
 
-async def _check_schedule(db, access_level):
-    """Cek apakah waktu sekarang ada dalam jadwal untuk access level tertentu (case-insensitive)."""
-    now = datetime.now(WIB)
-    current_day_map = {0: "mon", 1: "tue", 2: "wed", 3: "thu", 4: "fri", 5: "sat", 6: "sun"}
-    current_day = current_day_map[now.weekday()]
-    current_time = now.strftime("%H:%M")
-
-    cursor = await db.execute(
-        "SELECT * FROM schedules WHERE LOWER(access_level) = LOWER(?) AND is_active = 1",
-        ((access_level or "").strip(),)
-    )
-    rows = await cursor.fetchall()
-
-    # Jika tidak ada rule untuk level ini, default: izinkan
-    if not rows:
+async def _check_schedule(db, access_level, door_id=None):
+    """Cek apakah waktu sekarang ada dalam jadwal untuk access level tertentu (opsional per pintu)."""
+    ctx = await load_access_context(db)
+    has_any, rules = ctx.get_door_schedule_rules(access_level, door_id)
+    if not has_any:
         return True
-
-    for row in rows:
-        days = row["days"].lower().split(",")
-        if current_day in days:
-            t_start = row["time_start"]
-            t_end = row["time_end"]
-            if t_start <= t_end:
-                if t_start <= current_time <= t_end:
-                    return True
-            else:
-                # Rentang melewati tengah malam (contoh: 22:00 - 06:00)
-                if current_time >= t_start or current_time <= t_end:
-                    return True
-
-    return False
+    if not rules:
+        return False
+    return is_within_schedule_rules(rules)
 
 
-async def _broadcast_tap(uid, card_holder, division, status, reason, door_name):
+async def _broadcast_tap(uid, card_holder, division, status, reason, door_name, door_id=None):
     """Broadcast tap event ke WebSocket."""
     if ws_manager:
         holder_label = card_holder or "Unknown"
@@ -456,5 +512,6 @@ async def _broadcast_tap(uid, card_holder, division, status, reason, door_name):
             "status": status,
             "reason": reason,
             "door_name": door_name,
+            "door_id": door_id,
             "timestamp": now_local()
         })

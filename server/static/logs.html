@@ -26,15 +26,18 @@
 <body class="bg-gray-50 text-gray-900 antialiased">
     <div class="min-h-screen flex flex-col md:flex-row" x-data="logsApp()">
         <!-- Sidebar -->
-        <aside class="w-full md:w-64 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col h-[calc(100vh-56px)] md:h-screen sticky top-0">
+        <aside class="w-full md:w-64 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col md:h-screen sticky top-0">
             <div class="hidden md:flex items-center gap-3 px-6 py-5 border-b border-gray-200">
                 <img src="/static/img/LOGO SEKUNDER.png" alt="Valvindo Logo" class="w-8 h-8 object-contain">
                 <span class="font-bold text-lg tracking-tight" style="color: #002062;">Valvindo IoT</span>
             </div>
-            
+
             <nav class="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
                 <a href="/" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900">
                     <i class="fas fa-home w-5 h-5 text-gray-400 text-center"></i> Dashboard
+                </a>
+                <a href="/doors" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))" style="display: none;">
+                    <i class="fas fa-door-open w-5 h-5 text-gray-400 text-center"></i> Pintu &amp; Akses
                 </a>
                 <a href="/users" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="localStorage.getItem('user_role') === 'owner'" style="display: none;">
                     <i class="fas fa-users w-5 h-5 text-gray-400 text-center"></i> Manajemen Akun
@@ -46,7 +49,7 @@
                     <i class="fas fa-clock w-5 h-5 text-gray-400 text-center"></i> Jadwal Akses
                 </a>
                 <a href="/logs" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors bg-blue-50 text-blue-700">
-                    <i class="fas fa-list w-5 h-5 text-gray-400 text-center"></i> Log Akses
+                    <i class="fas fa-list w-5 h-5 text-blue-600 text-center"></i> Log Akses
                 </a>
             </nav>
             <div class="p-4 border-t border-gray-200">
@@ -83,6 +86,16 @@
                         </div>
                     </div>
                     
+                    <div class="w-full sm:w-auto" x-show="doors.length > 0">
+                        <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Pintu</label>
+                        <select x-model="filterDoorId" @change="page = 1; fetchLogs()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto bg-white">
+                            <option value="">Semua Pintu</option>
+                            <template x-for="d in doors" :key="'ldoor-' + d.id">
+                                <option :value="d.id" x-text="d.name"></option>
+                            </template>
+                        </select>
+                    </div>
+
                     <div class="w-full sm:w-auto">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Status</label>
                         <select x-model="filterStatus" @change="page = 1; fetchLogs()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto bg-white">
@@ -183,7 +196,9 @@
         document.addEventListener('alpine:init', () => {
             Alpine.data('logsApp', () => ({
                 logs: [],
+                doors: [],
                 search: '',
+                filterDoorId: '',
                 filterStatus: '',
                 dateFrom: '',
                 dateTo: '',
@@ -198,13 +213,22 @@
                     };
                 },
 
-                init() {
+                async init() {
+                    await this.fetchDoors();
                     this.fetchLogs();
+                },
+
+                async fetchDoors() {
+                    try {
+                        const res = await fetch('/api/doors', { headers: this.getHeaders() });
+                        if (res.ok) this.doors = await res.json();
+                    } catch (e) { console.error(e); }
                 },
 
                 buildQueryStr() {
                     let q = `?page=${this.page}&per_page=${this.perPage}`;
                     if (this.search) q += `&search=${encodeURIComponent(this.search)}`;
+                    if (this.filterDoorId) q += `&door_id=${encodeURIComponent(this.filterDoorId)}`;
                     if (this.filterStatus) q += `&status=${encodeURIComponent(this.filterStatus)}`;
                     if (this.dateFrom) q += `&date_from=${encodeURIComponent(this.dateFrom)}`;
                     if (this.dateTo) q += `&date_to=${encodeURIComponent(this.dateTo)}`;
@@ -229,10 +253,11 @@
 
                 async exportCSV() {
                     let q = '?export=1';
-                    if (this.dateFrom) q += `&date_from=${this.dateFrom}`;
-                    if (this.dateTo) q += `&date_to=${this.dateTo}`;
+                    if (this.dateFrom) q += `&date_from=${encodeURIComponent(this.dateFrom)}`;
+                    if (this.dateTo) q += `&date_to=${encodeURIComponent(this.dateTo)}`;
                     if (this.search) q += `&search=${encodeURIComponent(this.search)}`;
-                    if (this.filterStatus) q += `&status=${this.filterStatus}`;
+                    if (this.filterDoorId) q += `&door_id=${encodeURIComponent(this.filterDoorId)}`;
+                    if (this.filterStatus) q += `&status=${encodeURIComponent(this.filterStatus)}`;
 
                     try {
                         const res = await fetch(`/api/logs/export${q}`, { headers: this.getHeaders() });
@@ -266,6 +291,7 @@
                 formatReason(reason) {
                     if (!reason) return '';
                     const map = {
+                        'no_door_access': 'Tidak punya akses pintu ini',
                         'unregistered': 'Kartu tidak terdaftar',
                         'blocked': 'Kartu telah diblokir',
                         'out_of_schedule': 'Di luar jadwal akses',

@@ -21,6 +21,27 @@ class CardUpdate(BaseModel):
     access_level: Optional[str] = None
     is_active: Optional[bool] = None
 
+class CardDoorAccessInfo(BaseModel):
+    door_id: int
+    door_name: str
+    esp_id: Optional[str] = None
+    allowed: bool
+    access_level: Optional[str] = None
+    source: str = "default"  # "admin" | "manual" | "division" | "default" | "restricted"
+    reason: Optional[str] = None
+    blocked_by_schedule_door: bool = False
+    unscheduled_warning: bool = False
+    is_admin_locked: bool = False
+    door_mode: str = "default"
+
+class CardDoorOverrideItem(BaseModel):
+    door_id: int
+    mode: str = Field(..., description="'inherit' (hapus manual), 'level' (pasang jadwal), atau 'deny' (blokir di pintu ini)")
+    access_level: Optional[str] = None
+
+class CardDoorAccessUpdateRequest(BaseModel):
+    doors: list[CardDoorOverrideItem]
+
 class CardResponse(BaseModel):
     id: int
     uid: Optional[str] = None
@@ -31,6 +52,7 @@ class CardResponse(BaseModel):
     is_active: bool
     created_at: str
     updated_at: str
+    door_access: list[CardDoorAccessInfo] = []
 
 class CardImportItem(BaseModel):
     employee_name: str = Field(..., description="Nama karyawan")
@@ -54,11 +76,18 @@ class BulkLevelUpdate(BaseModel):
 #  Schedule Models
 # ============================================
 
+class ScheduleDoorBrief(BaseModel):
+    id: int
+    name: str
+    esp_id: Optional[str] = None
+
 class ScheduleCreate(BaseModel):
     access_level: str = Field(..., examples=["level_1"])
     days: str = Field(..., description="Hari (comma separated)", examples=["mon,tue,wed,thu,fri"])
     time_start: str = Field(..., description="Jam mulai", examples=["07:00"])
     time_end: str = Field(..., description="Jam selesai", examples=["18:00"])
+    door_scope: str = Field(default="all", description="'all' (Semua Pintu) atau 'selected' (Pintu Tertentu)")
+    door_ids: list[int] = Field(default_factory=list, description="Daftar ID pintu jika door_scope='selected'")
 
 class ScheduleUpdate(BaseModel):
     access_level: Optional[str] = None
@@ -66,6 +95,14 @@ class ScheduleUpdate(BaseModel):
     time_start: Optional[str] = None
     time_end: Optional[str] = None
     is_active: Optional[bool] = None
+    door_scope: Optional[str] = None
+    door_ids: Optional[list[int]] = None
+    force_unlink: bool = False
+
+class ScheduleDuplicateRequest(BaseModel):
+    access_level: Optional[str] = None
+    door_scope: str = Field(default="selected", description="'all' atau 'selected'")
+    door_ids: list[int] = Field(default_factory=list)
 
 class ScheduleResponse(BaseModel):
     id: int
@@ -74,6 +111,11 @@ class ScheduleResponse(BaseModel):
     time_start: str
     time_end: str
     is_active: bool
+    door_scope: str = "all"
+    door_ids: list[int] = []
+    doors: list[ScheduleDoorBrief] = []
+    affected_cards_count: int = 0
+    explicit_usage_summary: Optional[str] = None
     created_at: str
     updated_at: str
 
@@ -124,6 +166,7 @@ class AccessLogResponse(BaseModel):
     status: str
     denied_reason: Optional[str]
     door_name: str
+    door_id: Optional[int] = None
     timestamp: str
 
 # ============================================
@@ -131,7 +174,8 @@ class AccessLogResponse(BaseModel):
 # ============================================
 
 class DoorUpdate(BaseModel):
-    name: str = Field(..., description="Nama baru pintu", examples=["Pintu Lobby"])
+    name: Optional[str] = Field(None, description="Nama baru pintu", examples=["Pintu Lobby"])
+    access_mode: Optional[str] = Field(None, description="Mode akses pintu: 'default' atau 'restricted'")
 
 class DoorResponse(BaseModel):
     id: int
@@ -139,6 +183,7 @@ class DoorResponse(BaseModel):
     esp_id: Optional[str]
     mac_address: Optional[str] = None
     current_state: str
+    access_mode: str = "default"
     is_online: bool
     wifi_rssi: Optional[int]
     uptime: Optional[int]
@@ -146,6 +191,28 @@ class DoorResponse(BaseModel):
     max_alloc_heap: Optional[int] = None
     last_heartbeat: Optional[str]
     last_activity: Optional[str]
+    allowed_cards_count: int = 0
+    division_rules_count: int = 0
+    manual_overrides_count: int = 0
+
+# ============================================
+#  Multi-Door Bulk Access & Matrix Models
+# ============================================
+
+class BulkDoorAction(BaseModel):
+    door_id: int
+    mode: str = Field(..., description="'unchanged' | 'level' | 'deny' | 'reset'")
+    access_level: Optional[str] = None
+
+class BulkAccessRequest(BaseModel):
+    target: str = Field(..., description="'division' atau 'cards'")
+    divisions: list[str] = Field(default_factory=list)
+    card_ids: list[int] = Field(default_factory=list)
+    doors: list[BulkDoorAction] = Field(default_factory=list)
+    overwrite_manual: bool = False
+
+class CopyDoorAccessRequest(BaseModel):
+    copy_schedules: bool = Field(default=False, description="Ikut menautkan jadwal khusus pintu asal ke pintu tujuan")
 
 # ============================================
 #  Dashboard Models

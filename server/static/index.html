@@ -26,15 +26,18 @@
 <body class="bg-gray-50 text-gray-900 antialiased">
     <div class="min-h-screen flex flex-col md:flex-row" x-data="dashboard()">
         <!-- Sidebar -->
-        <aside class="w-full md:w-64 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col h-[calc(100vh-56px)] md:h-screen sticky top-0">
+        <aside class="w-full md:w-64 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col md:h-screen sticky top-0">
             <div class="hidden md:flex items-center gap-3 px-6 py-5 border-b border-gray-200">
                 <img src="/static/img/LOGO SEKUNDER.png" alt="Valvindo Logo" class="w-8 h-8 object-contain">
                 <span class="font-bold text-lg tracking-tight" style="color: #002062;">Valvindo IoT</span>
             </div>
-            
+
             <nav class="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
                 <a href="/" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors bg-blue-50 text-blue-700">
-                    <i class="fas fa-home w-5 h-5 text-gray-400 text-center"></i> Dashboard
+                    <i class="fas fa-home w-5 h-5 text-blue-600 text-center"></i> Dashboard
+                </a>
+                <a href="/doors" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))" style="display: none;">
+                    <i class="fas fa-door-open w-5 h-5 text-gray-400 text-center"></i> Pintu &amp; Akses
                 </a>
                 <a href="/users" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="localStorage.getItem('user_role') === 'owner'" style="display: none;">
                     <i class="fas fa-users w-5 h-5 text-gray-400 text-center"></i> Manajemen Akun
@@ -171,24 +174,38 @@
                                     </div>
                                     <div class="text-xs text-gray-500 space-y-1.5 border-t border-gray-100 pt-3 mt-3 relative z-10">
                                         <p class="flex items-center gap-2">
-                                            <i class="fas fa-microchip w-3"></i> 
+                                            <i class="fas fa-microchip w-3"></i>
                                             <span x-text="door.esp_id" class="font-semibold text-gray-700"></span>
-                                            <span x-show="door.mac_address" class="text-[10px] text-gray-400 font-mono" x-text="'(' + door.mac_address + ')'"></span>
+                                            <span x-show="door.mac_address" class="text-gray-400 font-mono" style="font-size: 10px;" x-text="'(' + door.mac_address + ')'"></span>
+                                        </p>
+                                        <p class="flex items-center justify-between gap-2">
+                                            <span class="flex items-center gap-2">
+                                                <i class="fas fa-shield-alt w-3"></i>
+                                                <span>Mode:</span>
+                                                <span class="px-1.5 py-0.5 rounded font-semibold"
+                                                      :class="door.access_mode === 'restricted' ? 'bg-red-100 text-red-700' : 'bg-blue-50 text-blue-700'"
+                                                      x-text="door.access_mode === 'restricted' ? 'Terbatas' : 'Default'"></span>
+                                            </span>
+                                            <span class="text-gray-600 font-medium" x-text="(door.allowed_cards_count || 0) + ' berakses'"></span>
                                         </p>
                                         <p class="flex items-center gap-2"><i class="fas fa-wifi w-3"></i> <span x-text="door.wifi_rssi ? door.wifi_rssi + ' dBm' : '-'"></span></p>
                                         <p class="flex items-center gap-2"><i class="fas fa-clock w-3"></i> <span x-text="formatTime(door.last_heartbeat)"></span></p>
                                     </div>
-                                    
+
                                     <!-- Remote Button -->
-                                    <div class="mt-4 relative z-10">
-                                        <button @click="remoteUnlock(door.id)" :disabled="!door.is_online" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))" 
-                                                class="w-full flex justify-center items-center gap-2 px-3 py-2 text-sm font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-600 disabled:opacity-50 transition-colors shadow-sm">
+                                    <div class="mt-4 relative z-10 flex gap-2">
+                                        <button @click="remoteUnlock(door.id)" :disabled="!door.is_online" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))"
+                                                class="flex-1 flex justify-center items-center gap-2 px-3 py-2 text-sm font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-600 transition-colors shadow-sm">
                                             <i class="fas fa-unlock"></i> Remote Unlock
                                         </button>
+                                        <a href="/doors" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))"
+                                           class="px-3 py-2 text-sm font-medium bg-blue-50 border border-blue-200 text-blue-700 rounded-lg hover:bg-blue-100 transition-colors" title="Atur Akses Pintu">
+                                            <i class="fas fa-sliders-h"></i>
+                                        </a>
                                     </div>
 
                                     <!-- Offline Overlay -->
-                                    <div x-show="!door.is_online" class="absolute inset-0 bg-gray-900/10 backdrop-blur-[1px] z-10 pointer-events-none"></div>
+                                    <div x-show="!door.is_online" class="absolute inset-0 bg-gray-900 bg-opacity-10 z-10 pointer-events-none"></div>
                                 </div>
                             </template>
                         </div>
@@ -236,7 +253,7 @@
                                                   :class="log.status === 'granted' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'">
                                                 <span x-text="log.status === 'granted' ? 'Granted' : 'Denied'"></span>
                                             </span>
-                                            <div x-show="log.status === 'denied'" class="text-xs text-red-500 mt-0.5 italic truncate" :title="log.denied_reason" x-text="log.denied_reason"></div>
+                                            <div x-show="log.status === 'denied'" class="text-xs text-red-500 mt-0.5 italic truncate" :title="formatReason(log.denied_reason || log.reason)" x-text="formatReason(log.denied_reason || log.reason)"></div>
                                         </td>
                                     </tr>
                                 </template>
@@ -427,6 +444,18 @@
                     if (!isoString) return '-';
                     const d = new Date(isoString);
                     return d.toLocaleString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second:'2-digit' });
+                },
+
+                formatReason(reason) {
+                    if (!reason) return '';
+                    const map = {
+                        'no_door_access': 'Tidak punya akses pintu ini',
+                        'out_of_schedule': 'Di luar jadwal',
+                        'blocked': 'Kartu diblokir',
+                        'unregistered': 'Kartu tidak terdaftar',
+                        'server_error': 'Error server'
+                    };
+                    return map[reason] || reason;
                 }
             }));
         });

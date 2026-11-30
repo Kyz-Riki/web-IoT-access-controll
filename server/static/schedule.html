@@ -15,7 +15,7 @@
             from { opacity: 0; transform: translateY(10px); }
             to { opacity: 1; transform: translateY(0); }
         }
-        .animate-fadeIn { animation: fadeIn 0.3s ease-out; }
+        .animate-fadeIn { animation: fadeIn 0.25s ease-out; }
         button:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 
@@ -37,15 +37,18 @@
 <body class="bg-gray-50 text-gray-900 antialiased">
     <div class="min-h-screen flex flex-col md:flex-row" x-data="schedulesApp()">
         <!-- Sidebar -->
-        <aside class="w-full md:w-64 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col h-[calc(100vh-56px)] md:h-screen sticky top-0">
+        <aside class="w-full md:w-64 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col md:h-screen sticky top-0">
             <div class="hidden md:flex items-center gap-3 px-6 py-5 border-b border-gray-200">
                 <img src="/static/img/LOGO SEKUNDER.png" alt="Valvindo Logo" class="w-8 h-8 object-contain">
                 <span class="font-bold text-lg tracking-tight" style="color: #002062;">Valvindo IoT</span>
             </div>
-            
+
             <nav class="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
                 <a href="/" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900">
                     <i class="fas fa-home w-5 h-5 text-gray-400 text-center"></i> Dashboard
+                </a>
+                <a href="/doors" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))" style="display: none;">
+                    <i class="fas fa-door-open w-5 h-5 text-gray-400 text-center"></i> Pintu &amp; Akses
                 </a>
                 <a href="/users" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="localStorage.getItem('user_role') === 'owner'" style="display: none;">
                     <i class="fas fa-users w-5 h-5 text-gray-400 text-center"></i> Manajemen Akun
@@ -54,7 +57,7 @@
                     <i class="fas fa-id-card w-5 h-5 text-gray-400 text-center"></i> Manajemen Kartu
                 </a>
                 <a href="/schedules" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors bg-blue-50 text-blue-700" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))" style="display: none;">
-                    <i class="fas fa-clock w-5 h-5 text-gray-400 text-center"></i> Jadwal Akses
+                    <i class="fas fa-clock w-5 h-5 text-blue-600 text-center"></i> Jadwal Akses
                 </a>
                 <a href="/logs" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900">
                     <i class="fas fa-list w-5 h-5 text-gray-400 text-center"></i> Log Akses
@@ -65,18 +68,17 @@
                     <i class="fas fa-sign-out-alt"></i> Logout
                 </button>
             </div>
-
         </aside>
 
         <!-- Main Content Area -->
-        <main class="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
-            <div class="mx-auto max-w-6xl space-y-6">
+        <main class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 lg:p-8">
+            <div class="mx-auto max-w-6xl space-y-5">
 
                 <!-- Header -->
                 <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
                         <h1 class="text-2xl font-bold tracking-tight text-gray-900">Konfigurasi Jadwal Akses</h1>
-                        <p class="text-gray-500">Atur kapan setiap level akses diizinkan masuk. Admin selalu 24/7.</p>
+                        <p class="text-sm text-gray-500">Atur hari, jam, dan tautan pintu ESP32 untuk tiap grup jadwal. Admin wajib 24/7 semua pintu.</p>
                     </div>
                     <button @click="openModal()" class="flex-shrink-0 px-4 py-2 flex items-center gap-2 text-sm font-medium bg-blue-600 border border-transparent text-white rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
                         <i class="fas fa-plus"></i>
@@ -84,101 +86,172 @@
                     </button>
                 </div>
 
-                <!-- Info Banner -->
+                <!-- Tips Banner (Cara Cepat) -->
+                <div class="bg-blue-50 border border-blue-200 rounded-xl px-4 py-3 flex items-start gap-3 text-xs text-blue-800">
+                    <i class="fas fa-info-circle text-blue-600 mt-0.5 text-sm"></i>
+                    <div>
+                        <strong>Cara cepat tanpa buat jadwal baru:</strong> Klik tombol <strong>Edit</strong> pada jadwal yang sudah ada lalu centang pintu ESP32 mana saja yang boleh menggunakan jadwal tersebut (bisa keduanya atau salah satu). Untuk jam berbeda antar pintu, buat jadwal terpisah lalu terapkan via <strong>Edit Jadwal Massal</strong> di menu Manajemen Kartu.
+                    </div>
+                </div>
 
-                <!-- Filter Status (Aktif / Nonaktif) & Search -->
-                <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                    <div class="inline-flex bg-gray-100 p-1 rounded-xl self-start">
-                        <button @click="filterStatus = 'all'"
-                                class="px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
-                                :class="filterStatus === 'all' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'">
-                            <span>Semua</span>
-                            <span class="px-1.5 py-0.5 text-xs rounded-md font-semibold"
-                                  :class="filterStatus === 'all' ? 'bg-blue-500 text-white' : 'bg-white text-gray-600'"
-                                  x-text="schedules.length"></span>
+                <!-- Filter Bar (Pintu + Status + Search) -->
+                <div class="bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3">
+                    <!-- Tab Filter Pintu -->
+                    <div class="flex flex-wrap items-center gap-2" x-show="doors.length > 0">
+                        <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider mr-1">Pintu:</span>
+                        <button @click="filterDoor = 'any'"
+                                class="px-3 py-1 rounded-lg text-xs font-medium transition-colors border"
+                                :class="filterDoor === 'any' ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'">
+                            Semua
                         </button>
-                        <button @click="filterStatus = 'active'"
-                                class="px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
-                                :class="filterStatus === 'active' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'">
-                            <span>Aktif</span>
-                            <span class="px-1.5 py-0.5 text-xs rounded-md font-semibold"
-                                  :class="filterStatus === 'active' ? 'bg-blue-500 text-white' : 'bg-green-100 text-green-700'"
-                                  x-text="schedules.filter(s => s.is_active).length"></span>
+                        <button @click="filterDoor = 'all'"
+                                class="px-3 py-1 rounded-lg text-xs font-medium transition-colors border"
+                                :class="filterDoor === 'all' ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'">
+                            <i class="fas fa-globe mr-1"></i>Semua Pintu (Global)
                         </button>
-                        <button @click="filterStatus = 'inactive'"
-                                class="px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
-                                :class="filterStatus === 'inactive' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'">
-                            <span>Nonaktif</span>
-                            <span class="px-1.5 py-0.5 text-xs rounded-md font-semibold"
-                                  :class="filterStatus === 'inactive' ? 'bg-blue-500 text-white' : 'bg-yellow-100 text-yellow-800'"
-                                  x-text="schedules.filter(s => !s.is_active).length"></span>
-                        </button>
+                        <template x-for="d in doors" :key="'ftab-' + d.id">
+                            <button @click="filterDoor = String(d.id)"
+                                    class="px-3 py-1 rounded-lg text-xs font-medium transition-colors border"
+                                    :class="filterDoor === String(d.id) ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'">
+                                <i class="fas fa-door-closed mr-1"></i><span x-text="d.name"></span>
+                            </button>
+                        </template>
                     </div>
 
-                    <div class="relative w-full sm:w-72">
-                        <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400"></i>
-                        <input type="text" x-model="search" placeholder="Cari nama jadwal / hari / jam..."
-                               class="pl-9 pr-8 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full">
-                        <button x-show="search" @click="search = ''" type="button"
-                                class="absolute right-2.5 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600">
-                            <i class="fas fa-times text-xs"></i>
-                        </button>
+                    <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+                        <!-- Status Tabs -->
+                        <div class="inline-flex bg-gray-100 p-1 rounded-xl self-start">
+                            <button @click="filterStatus = 'all'"
+                                    class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+                                    :class="filterStatus === 'all' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'">
+                                <span>Semua</span>
+                                <span class="px-1.5 py-0.5 text-xs rounded-md font-semibold"
+                                      :class="filterStatus === 'all' ? 'bg-blue-500 text-white' : 'bg-white text-gray-600'"
+                                      x-text="schedules.length"></span>
+                            </button>
+                            <button @click="filterStatus = 'active'"
+                                    class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+                                    :class="filterStatus === 'active' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'">
+                                <span>Aktif</span>
+                                <span class="px-1.5 py-0.5 text-xs rounded-md font-semibold"
+                                      :class="filterStatus === 'active' ? 'bg-blue-500 text-white' : 'bg-green-100 text-green-700'"
+                                      x-text="schedules.filter(s => s.is_active).length"></span>
+                            </button>
+                            <button @click="filterStatus = 'inactive'"
+                                    class="px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors flex items-center gap-1.5"
+                                    :class="filterStatus === 'inactive' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'">
+                                <span>Nonaktif</span>
+                                <span class="px-1.5 py-0.5 text-xs rounded-md font-semibold"
+                                      :class="filterStatus === 'inactive' ? 'bg-blue-500 text-white' : 'bg-yellow-100 text-yellow-800'"
+                                      x-text="schedules.filter(s => !s.is_active).length"></span>
+                            </button>
+                        </div>
+
+                        <!-- Search -->
+                        <div class="relative w-full sm:w-72">
+                            <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 text-xs"></i>
+                            <input type="text" x-model="search" placeholder="Cari nama jadwal / pintu / jam..."
+                                   class="pl-8 pr-8 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full">
+                            <button x-show="search" @click="search = ''" type="button"
+                                    class="absolute right-2.5 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                                <i class="fas fa-times text-xs"></i>
+                            </button>
+                        </div>
                     </div>
                 </div>
 
                 <!-- Schedule Cards Grid -->
                 <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <template x-for="schedule in getFilteredSchedules()" :key="schedule.id">
-                        <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden animate-fadeIn"
+                        <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden flex flex-col animate-fadeIn"
                              :class="!schedule.is_active ? 'opacity-60' : ''">
                             <!-- Card Header -->
-                            <div class="px-5 py-4 border-b border-gray-100 flex justify-between items-center">
-                                <div class="flex items-center gap-2">
-                                    <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider"
-                                          :class="levelBadge(schedule.access_level)"
-                                          x-text="schedule.access_level"></span>
-                                    <span x-show="!schedule.is_active" class="text-xs text-gray-400 italic">(Nonaktif)</span>
+                            <div class="px-4 py-3.5 border-b border-gray-100 flex justify-between items-start gap-2">
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <span class="inline-block max-w-full truncate px-2.5 py-0.5 rounded-md text-xs font-bold uppercase tracking-wider"
+                                              :class="levelBadge(schedule.access_level)"
+                                              :title="schedule.access_level"
+                                              x-text="schedule.access_level"></span>
+                                        <span x-show="!schedule.is_active" class="text-xs text-gray-400 italic">(Nonaktif)</span>
+                                    </div>
+                                    <!-- Door Badges -->
+                                    <div class="mt-2 flex flex-wrap gap-1">
+                                        <template x-if="schedule.door_scope === 'all'">
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                                <i class="fas fa-globe text-xs"></i> Semua Pintu
+                                            </span>
+                                        </template>
+                                        <template x-if="schedule.door_scope === 'selected' && schedule.doors && schedule.doors.length > 0">
+                                            <template x-for="dr in schedule.doors" :key="'sd-' + schedule.id + '-' + dr.id">
+                                                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200" :title="dr.esp_id || ''">
+                                                    <i class="fas fa-door-closed text-xs"></i>
+                                                    <span x-text="dr.name"></span>
+                                                </span>
+                                            </template>
+                                        </template>
+                                        <template x-if="schedule.door_scope === 'selected' && (!schedule.doors || schedule.doors.length === 0)">
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-yellow-50 text-yellow-800 border border-yellow-200">
+                                                <i class="fas fa-exclamation-triangle text-xs"></i> Belum ada pintu tertaut
+                                            </span>
+                                        </template>
+                                    </div>
                                 </div>
-                                <div class="flex items-center gap-1">
-                                    <button @click="openModal(schedule)" class="p-1.5 rounded-md text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Edit">
-                                        <i class="fas fa-edit text-sm"></i>
+                                <div class="flex items-center gap-0.5 flex-shrink-0">
+                                    <button @click="openModal(schedule)" class="p-1.5 rounded-md text-gray-400 hover:text-blue-600 hover:bg-blue-50 transition-colors" title="Edit Jadwal & Tautan Pintu">
+                                        <i class="fas fa-edit text-xs"></i>
                                     </button>
-                                    <button @click="toggleActive(schedule)" class="p-1.5 rounded-md transition-colors" 
+                                    <button @click="openDuplicateModal(schedule)" class="p-1.5 rounded-md text-gray-400 hover:text-purple-600 hover:bg-purple-50 transition-colors" title="Duplikat ke Pintu Lain">
+                                        <i class="fas fa-copy text-xs"></i>
+                                    </button>
+                                    <button @click="toggleActive(schedule)" class="p-1.5 rounded-md transition-colors"
                                             :class="schedule.is_active ? 'text-gray-400 hover:text-yellow-600 hover:bg-yellow-50' : 'text-gray-400 hover:text-green-600 hover:bg-green-50'"
                                             :title="schedule.is_active ? 'Nonaktifkan' : 'Aktifkan'">
-                                        <i class="fas" :class="schedule.is_active ? 'fa-pause' : 'fa-play'" style="font-size: 0.8rem;"></i>
+                                        <i class="fas text-xs" :class="schedule.is_active ? 'fa-pause' : 'fa-play'"></i>
                                     </button>
-                                    <button @click="deleteSchedule(schedule.id)" class="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors" title="Hapus">
-                                        <i class="fas fa-trash text-sm"></i>
+                                    <button @click="deleteSchedule(schedule)" class="p-1.5 rounded-md text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors" title="Hapus">
+                                        <i class="fas fa-trash text-xs"></i>
                                     </button>
                                 </div>
                             </div>
+
                             <!-- Time Display -->
-                            <div class="px-5 py-5 text-center bg-gray-50">
+                            <div class="px-5 py-4 text-center bg-gray-50">
                                 <div class="flex items-center justify-center gap-3">
                                     <div class="text-center">
-                                        <p class="text-3xl font-bold text-gray-900 tracking-tight" x-text="schedule.time_start"></p>
-                                        <p class="text-xs text-gray-500 uppercase font-medium mt-1">Mulai</p>
+                                        <p class="text-2xl font-bold text-gray-900 tracking-tight" x-text="schedule.time_start"></p>
+                                        <p class="text-xs text-gray-500 uppercase font-medium mt-0.5">Mulai</p>
                                     </div>
-                                    <div class="text-gray-300 text-2xl">→</div>
+                                    <div class="text-gray-300 text-xl">→</div>
                                     <div class="text-center">
-                                        <p class="text-3xl font-bold text-gray-900 tracking-tight" x-text="schedule.time_end"></p>
-                                        <p class="text-xs text-gray-500 uppercase font-medium mt-1">Selesai</p>
+                                        <p class="text-2xl font-bold text-gray-900 tracking-tight" x-text="schedule.time_end"></p>
+                                        <p class="text-xs text-gray-500 uppercase font-medium mt-0.5">Selesai</p>
                                     </div>
                                 </div>
                             </div>
-                            <!-- Days -->
-                            <div class="px-5 py-4 border-t border-gray-100">
-                                <p class="text-xs text-gray-500 uppercase font-semibold tracking-wider mb-2">Hari Aktif</p>
-                                <div class="flex gap-1.5 flex-wrap">
-                                    <template x-for="day in allDays" :key="day">
-                                        <span class="w-9 h-9 flex items-center justify-center rounded-lg text-xs font-bold uppercase"
-                                              :class="schedule.days.includes(day) 
-                                                ? 'bg-blue-600 text-white' 
-                                                : 'bg-gray-100 text-gray-400'"
-                                              x-text="dayLabel(day)">
-                                        </span>
-                                    </template>
+
+                            <!-- Days & Usage Footer -->
+                            <div class="px-4 py-3.5 border-t border-gray-100 flex-1 flex flex-col justify-between space-y-3">
+                                <div>
+                                    <p class="text-xs text-gray-500 uppercase font-semibold tracking-wider mb-1.5">Hari Aktif</p>
+                                    <div class="flex gap-1 flex-wrap">
+                                        <template x-for="day in allDays" :key="day">
+                                            <span class="w-8 h-8 flex items-center justify-center rounded-md text-xs font-bold uppercase"
+                                                  :class="schedule.days.includes(day) ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-400'"
+                                                  x-text="dayLabel(day)">
+                                            </span>
+                                        </template>
+                                    </div>
+                                </div>
+
+                                <div class="pt-2 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500 gap-2">
+                                    <span>
+                                        <i class="fas fa-users mr-1 text-gray-400"></i>
+                                        <strong class="text-gray-700" x-text="schedule.affected_cards_count || 0"></strong> karyawan terkait
+                                    </span>
+                                    <span x-show="schedule.explicit_usage_summary" class="truncate text-blue-600 font-medium" style="max-width: 55%;"
+                                          :title="'Dipasang khusus: ' + schedule.explicit_usage_summary"
+                                          x-text="schedule.explicit_usage_summary"></span>
                                 </div>
                             </div>
                         </div>
@@ -189,7 +262,7 @@
                 <div x-show="getFilteredSchedules().length === 0" class="bg-white rounded-xl border border-gray-200 shadow-sm p-12 text-center">
                     <i class="fas fa-calendar-times text-5xl text-gray-300 mb-4 block"></i>
                     <h3 class="text-lg font-semibold text-gray-700 mb-1" x-text="schedules.length === 0 ? 'Belum ada jadwal' : 'Jadwal tidak ditemukan'"></h3>
-                    <p class="text-sm text-gray-500 mb-4" x-text="(search || filterStatus !== 'all') ? 'Tidak ada jadwal yang cocok dengan filter atau pencarian Anda.' : 'Klik tombol Tambah Jadwal untuk membuat aturan akses baru.'"></p>
+                    <p class="text-sm text-gray-500" x-text="(search || filterStatus !== 'all' || filterDoor !== 'any') ? 'Tidak ada jadwal yang cocok dengan filter atau pencarian Anda.' : 'Klik tombol Tambah Jadwal untuk membuat aturan akses baru.'"></p>
                 </div>
 
             </div>
@@ -199,30 +272,90 @@
         <!--  MODAL: Tambah / Edit Jadwal                            -->
         <!-- ======================================================= -->
         <div x-show="modalOpen" style="display: none;" class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
-            <div class="flex items-center justify-center min-h-screen px-4">
-                <div @click="modalOpen = false" class="fixed inset-0 bg-gray-900 bg-opacity-50 backdrop-blur-sm"></div>
+            <div class="flex items-center justify-center min-h-screen px-4 py-6">
+                <div @click="modalOpen = false" class="fixed inset-0 bg-gray-900 bg-opacity-50"></div>
 
                 <div class="inline-block bg-white rounded-xl text-left overflow-hidden shadow-xl transform sm:max-w-lg w-full relative z-10 border border-gray-200 animate-fadeIn">
-                    <form @submit.prevent="saveSchedule()">
-                        <div class="px-6 pt-6 pb-4">
-                            <h3 class="text-xl font-bold text-gray-900 mb-5" x-text="isEditing ? 'Edit Jadwal' : 'Tambah Jadwal Baru'"></h3>
-                            <div class="space-y-5">
-                                <!-- Access Level -->
+                    <form @submit.prevent="saveSchedule(false)">
+                        <div class="px-6 pt-5 pb-4 overflow-y-auto" style="max-height: 80vh;">
+                            <h3 class="text-lg font-bold text-gray-900 mb-4" x-text="isEditing ? 'Edit Jadwal & Tautan Pintu' : 'Tambah Jadwal Baru'"></h3>
+                            <div class="space-y-4">
+                                <!-- Nama Grup Jadwal -->
                                 <div>
-                                    <label class="block text-sm font-medium text-gray-700 mb-1">Nama Level Akses</label>
-                                    <input type="text" x-model="formData.access_level" required placeholder="Isi Nama Jadwal Disini"
+                                    <label class="block text-sm font-medium text-gray-700 mb-1">Nama Grup Jadwal</label>
+                                    <input type="text" x-model="formData.access_level" required placeholder="Contoh: PRODUKSI - PINTU 1 atau HRD"
                                            class="block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
-                                    <p class="text-xs text-gray-500 mt-1" x-show="!isEditing"><i class="fas fa-info-circle mr-1"></i>Beri nama level akses untuk aturan jadwal ini. Level <strong>admin</strong> otomatis memiliki akses 24/7 tanpa perlu dijadwalkan.</p>
-                                    <p class="text-xs text-blue-600 mt-1" x-show="isEditing"><i class="fas fa-info-circle mr-1"></i>Mengubah nama level di sini otomatis memperbarui nama level pada kartu terkait.</p>
+                                    <p class="text-xs text-gray-500 mt-1" x-show="!isEditing">
+                                        <i class="fas fa-info-circle mr-1"></i>Boleh memakai nama berbeda per pintu atau nama sama dengan tautan pintu berbeda. Level <strong>admin</strong> selalu 24/7 semua pintu.
+                                    </p>
+                                    <p class="text-xs text-blue-600 mt-1" x-show="isEditing">
+                                        <i class="fas fa-info-circle mr-1"></i>Mengubah nama grup otomatis memperbarui referensi jadwal terkait.
+                                    </p>
+                                </div>
+
+                                <!-- Tautkan ke Pintu / ESP32 (Multi-Pilih) -->
+                                <div class="bg-gray-50 border border-gray-200 rounded-lg p-3.5 space-y-2.5">
+                                    <label class="block text-sm font-semibold text-gray-800">
+                                        <i class="fas fa-door-open text-blue-600 mr-1.5"></i>Tautkan ke Pintu / ESP32
+                                    </label>
+                                    <div class="space-y-2">
+                                        <label class="flex items-start gap-2.5 p-2 rounded-lg border cursor-pointer transition-colors"
+                                               :class="formData.door_scope === 'all' ? 'bg-blue-50 border-blue-300' : 'bg-white border-gray-200 hover:bg-gray-50'">
+                                            <input type="radio" name="door_scope" value="all" x-model="formData.door_scope" class="mt-0.5 text-blue-600">
+                                            <div>
+                                                <div class="text-xs font-bold text-gray-900">Semua Pintu (Global)</div>
+                                                <div class="text-xs text-gray-500">Berlaku di seluruh pintu ESP32 saat ini maupun pintu baru nanti.</div>
+                                            </div>
+                                        </label>
+
+                                        <label class="flex items-start gap-2.5 p-2 rounded-lg border cursor-pointer transition-colors"
+                                               :class="formData.door_scope === 'selected' ? 'bg-blue-50 border-blue-300' : 'bg-white border-gray-200 hover:bg-gray-50'">
+                                            <input type="radio" name="door_scope" value="selected" x-model="formData.door_scope" class="mt-0.5 text-blue-600">
+                                            <div class="flex-1">
+                                                <div class="text-xs font-bold text-gray-900">Pilih Pintu Tertentu</div>
+                                                <div class="text-xs text-gray-500">Centang 1 pintu, 2 pintu, atau beberapa pintu saja. Pintu yang tidak dicentang otomatis menolak jadwal ini.</div>
+                                            </div>
+                                        </label>
+                                    </div>
+
+                                    <!-- Daftar Checkbox Pintu -->
+                                    <div x-show="formData.door_scope === 'selected'" class="pt-1 space-y-1.5">
+                                        <div x-show="doors.length === 0" class="text-xs text-yellow-700 bg-yellow-50 border border-yellow-200 rounded p-2">
+                                            <i class="fas fa-exclamation-triangle mr-1"></i>Belum ada perangkat ESP32 yang terdaftar. Pilih "Semua Pintu" dulu hingga ESP32 mengirim heartbeat.
+                                        </div>
+                                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2" x-show="doors.length > 0">
+                                            <template x-for="d in doors" :key="'chk-door-' + d.id">
+                                                <label class="flex items-center gap-2 p-2 rounded-lg border bg-white cursor-pointer hover:border-blue-400 transition-colors"
+                                                       :class="formData.door_ids.includes(d.id) ? 'border-blue-500 bg-blue-50' : 'border-gray-200'">
+                                                    <input type="checkbox" :value="d.id" :checked="formData.door_ids.includes(d.id)"
+                                                           @change="toggleDoorId(d.id)" class="rounded text-blue-600">
+                                                    <div class="min-w-0">
+                                                        <div class="text-xs font-bold text-gray-900 truncate" x-text="d.name"></div>
+                                                        <div class="text-xs text-gray-400 font-mono truncate" x-text="d.esp_id || ('Door #' + d.id)"></div>
+                                                    </div>
+                                                </label>
+                                            </template>
+                                        </div>
+                                        <div class="flex gap-2 pt-1" x-show="doors.length > 1">
+                                            <button type="button" @click="formData.door_ids = doors.map(d => d.id)" class="text-xs text-blue-600 hover:underline">Centang Semua</button>
+                                            <span class="text-gray-300">|</span>
+                                            <button type="button" @click="formData.door_ids = []" class="text-xs text-gray-500 hover:underline">Kosongkan</button>
+                                        </div>
+                                        <p x-show="isEditing && formData.door_scope === 'selected' && editingOriginal && editingOriginal.affected_cards_count > 0"
+                                           class="text-xs text-yellow-800 bg-yellow-50 border border-yellow-200 rounded p-2 mt-1">
+                                            <i class="fas fa-exclamation-circle mr-1"></i>
+                                            Perubahan pintu langsung berdampak pada <strong x-text="editingOriginal ? editingOriginal.affected_cards_count : 0"></strong> karyawan terkait tanpa perlu edit kartu.
+                                        </p>
+                                    </div>
                                 </div>
 
                                 <!-- Days Selection -->
                                 <div>
                                     <label class="block text-sm font-medium text-gray-700 mb-2">Hari yang Diizinkan</label>
-                                    <div class="flex gap-2 flex-wrap">
+                                    <div class="flex gap-1.5 flex-wrap">
                                         <template x-for="day in allDays" :key="'sel-'+day">
                                             <button type="button" @click="toggleDay(day)"
-                                                    class="w-12 h-10 flex items-center justify-center rounded-lg text-xs font-bold uppercase border-2 transition-all"
+                                                    class="w-11 h-9 flex items-center justify-center rounded-lg text-xs font-bold uppercase border-2 transition-all"
                                                     :class="selectedDays.includes(day)
                                                         ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
                                                         : 'bg-white text-gray-500 border-gray-300 hover:border-blue-400'"
@@ -239,8 +372,8 @@
                                     </div>
                                 </div>
 
-                                <!-- Time Range (24-Jam WIB tanpa scroll native browser) -->
-                                <div class="space-y-3">
+                                <!-- Time Range (24-Jam WIB) -->
+                                <div class="space-y-2.5">
                                     <div class="flex items-center justify-between">
                                         <label class="block text-sm font-medium text-gray-700">Rentang Jam Akses (24 Jam WIB)</label>
                                         <button type="button" @click="toggleManualTime()" class="text-xs text-blue-600 hover:text-blue-800 font-medium">
@@ -248,52 +381,48 @@
                                         </button>
                                     </div>
 
-                                    <!-- Mode Dropdown 24-Jam (Default — Cepat & Tanpa Scroll Aneh) -->
                                     <div x-show="!manualTimeInput" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                        <!-- Jam Mulai -->
                                         <div class="bg-gray-50 border border-gray-200 rounded-lg p-3">
                                             <span class="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Jam Mulai</span>
                                             <div class="flex items-center gap-1.5">
                                                 <select x-model="startHour" @change="syncTimeFromSelect()"
-                                                        class="flex-1 border border-gray-300 rounded-lg py-2 px-2.5 text-sm font-semibold text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                                        class="flex-1 border border-gray-300 rounded-lg py-1.5 px-2 text-sm font-semibold text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                                                     <template x-for="h in hourOptions" :key="'sh-'+h">
                                                         <option :value="h" :selected="h === startHour" x-text="h"></option>
                                                     </template>
                                                 </select>
                                                 <span class="font-bold text-gray-500">:</span>
                                                 <select x-model="startMinute" @change="syncTimeFromSelect()"
-                                                        class="flex-1 border border-gray-300 rounded-lg py-2 px-2.5 text-sm font-semibold text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                                        class="flex-1 border border-gray-300 rounded-lg py-1.5 px-2 text-sm font-semibold text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                                                     <template x-for="m in getMinuteOptions(startMinute)" :key="'sm-'+m">
                                                         <option :value="m" :selected="m === startMinute" x-text="m"></option>
                                                     </template>
                                                 </select>
-                                                <span class="text-xs font-semibold text-gray-400 pl-0.5">WIB</span>
+                                                <span class="text-xs font-semibold text-gray-400">WIB</span>
                                             </div>
                                         </div>
 
-                                        <!-- Jam Selesai -->
                                         <div class="bg-gray-50 border border-gray-200 rounded-lg p-3">
                                             <span class="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5">Jam Selesai</span>
                                             <div class="flex items-center gap-1.5">
                                                 <select x-model="endHour" @change="syncTimeFromSelect()"
-                                                        class="flex-1 border border-gray-300 rounded-lg py-2 px-2.5 text-sm font-semibold text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                                        class="flex-1 border border-gray-300 rounded-lg py-1.5 px-2 text-sm font-semibold text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                                                     <template x-for="h in hourOptions" :key="'eh-'+h">
                                                         <option :value="h" :selected="h === endHour" x-text="h"></option>
                                                     </template>
                                                 </select>
                                                 <span class="font-bold text-gray-500">:</span>
                                                 <select x-model="endMinute" @change="syncTimeFromSelect()"
-                                                        class="flex-1 border border-gray-300 rounded-lg py-2 px-2.5 text-sm font-semibold text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                                        class="flex-1 border border-gray-300 rounded-lg py-1.5 px-2 text-sm font-semibold text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
                                                     <template x-for="m in getMinuteOptions(endMinute)" :key="'em-'+m">
                                                         <option :value="m" :selected="m === endMinute" x-text="m"></option>
                                                     </template>
                                                 </select>
-                                                <span class="text-xs font-semibold text-gray-400 pl-0.5">WIB</span>
+                                                <span class="text-xs font-semibold text-gray-400">WIB</span>
                                             </div>
                                         </div>
                                     </div>
 
-                                    <!-- Mode Ketik Manual (HH:MM) -->
                                     <div x-show="manualTimeInput" style="display: none;" class="grid grid-cols-2 gap-3">
                                         <div>
                                             <label class="block text-xs font-semibold text-gray-500 uppercase mb-1">Jam Mulai (HH:MM)</label>
@@ -309,7 +438,6 @@
                                         </div>
                                     </div>
 
-                                    <!-- Preset Cepat Jam Kerja -->
                                     <div class="flex flex-wrap items-center gap-1.5">
                                         <span class="text-xs text-gray-500 mr-1">Cepat:</span>
                                         <button type="button" @click="applyTimePreset('07:00', '17:00')"
@@ -330,7 +458,7 @@
                                         <button type="button" @click="applyTimePreset('18:00', '06:00')"
                                                 class="px-2 py-1 text-xs font-medium rounded-md border transition-colors"
                                                 :class="formData.time_start === '18:00' && formData.time_end === '06:00' ? 'bg-blue-50 border-blue-300 text-blue-700' : 'bg-white border-gray-200 text-gray-600 hover:bg-gray-50'">
-                                            Shift Malam (18:00–06:00)
+                                            Shift Malam
                                         </button>
                                         <button type="button" @click="applyTimePreset('00:00', '23:59')"
                                                 class="px-2 py-1 text-xs font-medium rounded-md border transition-colors"
@@ -341,26 +469,78 @@
                                 </div>
 
                                 <!-- Preview -->
-                                <div x-show="selectedDays.length > 0 && formData.time_start && formData.time_end" 
-                                     class="bg-gray-50 rounded-lg p-3 border border-gray-200">
-                                    <p class="text-xs text-gray-500 font-medium mb-1">Preview:</p>
-                                    <p class="text-sm text-gray-900">
-                                        <span class="font-bold" x-text="formData.access_level || '(Nama Level)'"></span> 
-                                        bisa akses pada hari 
-                                        <span class="font-semibold" x-text="selectedDays.map(d => dayLabelFull(d)).join(', ')"></span>
-                                        pukul 
-                                        <span class="font-semibold" x-text="formData.time_start + ' - ' + formData.time_end"></span> WIB.
-                                    </p>
+                                <div x-show="selectedDays.length > 0 && formData.time_start && formData.time_end"
+                                     class="bg-gray-50 rounded-lg p-3 border border-gray-200 text-xs text-gray-700">
+                                    <span class="font-bold text-gray-900" x-text="formData.access_level || '(Nama Jadwal)'"></span>
+                                    berlaku di
+                                    <span class="font-semibold text-blue-700" x-text="describeSelectedDoors()"></span>
+                                    pada hari
+                                    <span class="font-semibold" x-text="selectedDays.map(d => dayLabelFull(d)).join(', ')"></span>
+                                    pukul
+                                    <span class="font-semibold" x-text="formData.time_start + ' – ' + formData.time_end"></span> WIB.
                                 </div>
                             </div>
                         </div>
-                        <div class="bg-gray-50 px-6 py-4 border-t border-gray-200 flex flex-row-reverse gap-2">
-                            <button type="submit" :disabled="selectedDays.length === 0"
-                                    class="inline-flex justify-center rounded-lg border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition">
+                        <div class="bg-gray-50 px-6 py-3.5 border-t border-gray-200 flex flex-row-reverse gap-2">
+                            <button type="submit" :disabled="selectedDays.length === 0 || (formData.door_scope === 'selected' && formData.door_ids.length === 0)"
+                                    class="inline-flex justify-center rounded-lg border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 transition">
                                 <i class="fas fa-save mr-2"></i>Simpan
                             </button>
                             <button type="button" @click="modalOpen = false"
                                     class="inline-flex justify-center rounded-lg border border-gray-300 shadow-sm px-4 py-2 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 transition">
+                                Batal
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
+        <!-- ======================================================= -->
+        <!--  MODAL: Duplikat Jadwal ke Pintu Lain                   -->
+        <!-- ======================================================= -->
+        <div x-show="dupModalOpen" style="display: none;" class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
+            <div class="flex items-center justify-center min-h-screen px-4 py-6">
+                <div @click="dupModalOpen = false" class="fixed inset-0 bg-gray-900 bg-opacity-50"></div>
+
+                <div class="inline-block bg-white rounded-xl text-left overflow-hidden shadow-xl transform sm:max-w-md w-full relative z-10 border border-gray-200 animate-fadeIn">
+                    <form @submit.prevent="submitDuplicate()">
+                        <div class="px-6 pt-5 pb-4 space-y-4">
+                            <h3 class="text-lg font-bold text-gray-900">Duplikat Jadwal ke Pintu Lain</h3>
+                            <p class="text-xs text-gray-500">
+                                Salin hari (<strong x-text="dupSource ? dupSource.days : ''"></strong>) dan jam
+                                (<strong x-text="dupSource ? (dupSource.time_start + ' – ' + dupSource.time_end) : ''"></strong>) ke pintu tujuan.
+                            </p>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Nama Jadwal Hasil Duplikat</label>
+                                <input type="text" x-model="dupForm.access_level" required
+                                       class="block w-full border border-gray-300 rounded-lg py-2 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                <p class="text-xs text-gray-400 mt-1">Boleh disamakan atau dibedakan (misal tambahkan "- PINTU 2").</p>
+                            </div>
+
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Pilih Pintu Tujuan</label>
+                                <div class="space-y-1.5">
+                                    <template x-for="d in doors" :key="'dup-d-' + d.id">
+                                        <label class="flex items-center gap-2 p-2 rounded-lg border cursor-pointer"
+                                               :class="dupForm.door_ids.includes(d.id) ? 'border-blue-500 bg-blue-50' : 'border-gray-200 bg-white'">
+                                            <input type="checkbox" :checked="dupForm.door_ids.includes(d.id)"
+                                                   @change="toggleDupDoorId(d.id)" class="rounded text-blue-600">
+                                            <span class="text-xs font-bold text-gray-900" x-text="d.name"></span>
+                                            <span class="text-xs text-gray-400 font-mono" x-text="'(' + (d.esp_id || ('Door #' + d.id)) + ')'"></span>
+                                        </label>
+                                    </template>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-gray-50 px-6 py-3.5 border-t border-gray-200 flex flex-row-reverse gap-2">
+                            <button type="submit" :disabled="dupForm.door_ids.length === 0"
+                                    class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700">
+                                <i class="fas fa-copy mr-1.5"></i>Duplikat
+                            </button>
+                            <button type="button" @click="dupModalOpen = false"
+                                    class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50">
                                 Batal
                             </button>
                         </div>
@@ -375,20 +555,28 @@
         document.addEventListener('alpine:init', () => {
             Alpine.data('schedulesApp', () => ({
                 schedules: [],
-                filterStatus: 'all', // 'all' | 'active' | 'inactive'
+                doors: [],
+                filterStatus: 'all',
+                filterDoor: 'any', // 'any' | 'all' | '<door_id>'
                 search: '',
 
-                // Modal
+                // Modal Tambah/Edit
                 modalOpen: false,
                 isEditing: false,
                 editId: null,
-                formData: { access_level: '', time_start: '07:00', time_end: '17:00' },
+                editingOriginal: null,
+                formData: { access_level: '', time_start: '07:00', time_end: '17:00', door_scope: 'all', door_ids: [] },
                 selectedDays: [],
                 manualTimeInput: false,
                 startHour: '07',
                 startMinute: '00',
                 endHour: '17',
                 endMinute: '00',
+
+                // Modal Duplikat
+                dupModalOpen: false,
+                dupSource: null,
+                dupForm: { access_level: '', door_ids: [] },
 
                 // Constants
                 allDays: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
@@ -402,27 +590,28 @@
                     };
                 },
 
-                init() {
-                    this.fetchSchedules();
+                async init() {
+                    await Promise.all([this.fetchDoors(), this.fetchSchedules()]);
                     window.addEventListener('focus', () => {
+                        this.fetchDoors();
                         this.fetchSchedules();
                     });
-                    // Auto-refresh berkala (15 detik)
                     setInterval(() => {
                         this.fetchSchedules();
-                    }, 15000);
+                    }, 20000);
                 },
 
-                // ──────────────────────────────────
-                //  Fetch & Filter
-                // ──────────────────────────────────
+                async fetchDoors() {
+                    try {
+                        const res = await fetch('/api/doors', { headers: this.getHeaders() });
+                        if (res.ok) this.doors = await res.json();
+                    } catch (e) { console.error(e); }
+                },
 
                 async fetchSchedules() {
                     try {
                         const res = await fetch('/api/schedules', { headers: this.getHeaders() });
-                        if (res.ok) {
-                            this.schedules = await res.json();
-                        }
+                        if (res.ok) this.schedules = await res.json();
                     } catch (e) { console.error(e); }
                 },
 
@@ -431,38 +620,80 @@
                     return this.schedules.filter(s => {
                         if (this.filterStatus === 'active' && !s.is_active) return false;
                         if (this.filterStatus === 'inactive' && s.is_active) return false;
+
+                        if (this.filterDoor === 'all') {
+                            if (s.door_scope !== 'all') return false;
+                        } else if (this.filterDoor !== 'any') {
+                            const did = parseInt(this.filterDoor, 10);
+                            const covers = s.door_scope === 'all' || (s.door_scope === 'selected' && (s.door_ids || []).includes(did));
+                            if (!covers) return false;
+                        }
+
                         if (q) {
                             const daysId = (s.days || '').split(',').map(d => this.dayLabelFull(d.trim())).join(' ');
-                            const hay = `${s.access_level || ''} ${s.time_start || ''} ${s.time_end || ''} ${s.days || ''} ${daysId}`.toLowerCase();
+                            const doorNames = s.door_scope === 'all'
+                                ? 'semua pintu global'
+                                : (s.doors || []).map(d => `${d.name} ${d.esp_id || ''}`).join(' ');
+                            const hay = `${s.access_level || ''} ${s.time_start || ''} ${s.time_end || ''} ${s.days || ''} ${daysId} ${doorNames}`.toLowerCase();
                             if (!hay.includes(q)) return false;
                         }
                         return true;
                     });
                 },
 
-                // ──────────────────────────────────
-                //  Modal
-                // ──────────────────────────────────
-
                 openModal(schedule = null) {
                     this.manualTimeInput = false;
                     if (schedule) {
                         this.isEditing = true;
                         this.editId = schedule.id;
+                        this.editingOriginal = schedule;
                         this.formData = {
                             access_level: schedule.access_level,
                             time_start: schedule.time_start,
-                            time_end: schedule.time_end
+                            time_end: schedule.time_end,
+                            door_scope: schedule.door_scope || 'all',
+                            door_ids: [...(schedule.door_ids || [])]
                         };
                         this.selectedDays = schedule.days.split(',');
                     } else {
                         this.isEditing = false;
                         this.editId = null;
-                        this.formData = { access_level: '', time_start: '07:00', time_end: '17:00' };
+                        this.editingOriginal = null;
+                        // Jika user sedang berada di tab pintu tertentu, otomatis arahkan ke pintu tersebut
+                        let initScope = 'all';
+                        let initDoorIds = [];
+                        if (this.filterDoor !== 'any' && this.filterDoor !== 'all') {
+                            initScope = 'selected';
+                            initDoorIds = [parseInt(this.filterDoor, 10)];
+                        }
+                        this.formData = {
+                            access_level: '',
+                            time_start: '07:00',
+                            time_end: '17:00',
+                            door_scope: initScope,
+                            door_ids: initDoorIds
+                        };
                         this.selectedDays = ['mon', 'tue', 'wed', 'thu', 'fri'];
                     }
                     this.syncSelectFromTime();
                     this.modalOpen = true;
+                },
+
+                toggleDoorId(id) {
+                    const idx = this.formData.door_ids.indexOf(id);
+                    if (idx >= 0) this.formData.door_ids.splice(idx, 1);
+                    else this.formData.door_ids.push(id);
+                },
+
+                describeSelectedDoors() {
+                    if (this.formData.door_scope === 'all') return 'Semua Pintu (Global)';
+                    if (!this.formData.door_ids.length) return '(belum ada pintu dipilih)';
+                    return this.formData.door_ids
+                        .map(id => {
+                            const d = this.doors.find(x => x.id === id);
+                            return d ? d.name : `Pintu #${id}`;
+                        })
+                        .join(', ');
                 },
 
                 getMinuteOptions(currentMin) {
@@ -502,17 +733,18 @@
                     }
                 },
 
-                // ──────────────────────────────────
-                //  Save
-                // ──────────────────────────────────
-
-                async saveSchedule() {
+                async saveSchedule(forceUnlink = false) {
                     const payload = {
                         access_level: this.formData.access_level,
                         days: this.selectedDays.join(','),
                         time_start: this.formData.time_start,
-                        time_end: this.formData.time_end
+                        time_end: this.formData.time_end,
+                        door_scope: this.formData.door_scope,
+                        door_ids: this.formData.door_scope === 'selected' ? this.formData.door_ids : []
                     };
+                    if (this.isEditing && forceUnlink) {
+                        payload.force_unlink = true;
+                    }
 
                     const url = this.isEditing ? `/api/schedules/${this.editId}` : '/api/schedules';
                     const method = this.isEditing ? 'PUT' : 'POST';
@@ -525,11 +757,23 @@
                         });
                         if (res.ok) {
                             this.modalOpen = false;
-                            this.fetchSchedules();
+                            await this.fetchSchedules();
                             UIAlert.toast(
-                                this.isEditing ? 'Jadwal berhasil diperbarui.' : 'Jadwal baru berhasil ditambahkan.',
+                                this.isEditing ? 'Jadwal & tautan pintu berhasil diperbarui.' : 'Jadwal baru berhasil ditambahkan.',
                                 'success'
                             );
+                        } else if (res.status === 409 && !forceUnlink) {
+                            const err = await res.json();
+                            const ok = await UIAlert.confirm({
+                                title: 'Konfirmasi Lepas Tautan Pintu',
+                                message: err.detail || 'Jadwal ini masih terpasang khusus di pintu yang dilepas. Tetap lanjutkan?',
+                                type: 'warning',
+                                icon: 'fa-exclamation-triangle',
+                                confirmText: 'Ya, Tetap Simpan',
+                                cancelText: 'Batal',
+                                danger: true
+                            });
+                            if (ok) await this.saveSchedule(true);
                         } else {
                             const err = await res.json();
                             UIAlert.toast(err.detail || 'Gagal menyimpan jadwal.', 'error', 'Gagal Menyimpan');
@@ -540,9 +784,51 @@
                     }
                 },
 
-                // ──────────────────────────────────
-                //  Actions
-                // ──────────────────────────────────
+                openDuplicateModal(schedule) {
+                    if (this.doors.length === 0) {
+                        UIAlert.toast('Belum ada perangkat pintu ESP32 untuk tujuan duplikat.', 'warning');
+                        return;
+                    }
+                    this.dupSource = schedule;
+                    const otherDoors = this.doors.filter(d => !(schedule.door_ids || []).includes(d.id));
+                    this.dupForm = {
+                        access_level: schedule.access_level,
+                        door_ids: otherDoors.length > 0 ? [otherDoors[0].id] : [this.doors[0].id]
+                    };
+                    this.dupModalOpen = true;
+                },
+
+                toggleDupDoorId(id) {
+                    const idx = this.dupForm.door_ids.indexOf(id);
+                    if (idx >= 0) this.dupForm.door_ids.splice(idx, 1);
+                    else this.dupForm.door_ids.push(id);
+                },
+
+                async submitDuplicate() {
+                    if (!this.dupSource) return;
+                    try {
+                        const res = await fetch(`/api/schedules/${this.dupSource.id}/duplicate`, {
+                            method: 'POST',
+                            headers: this.getHeaders(),
+                            body: JSON.stringify({
+                                access_level: this.dupForm.access_level,
+                                door_scope: 'selected',
+                                door_ids: this.dupForm.door_ids
+                            })
+                        });
+                        if (res.ok) {
+                            this.dupModalOpen = false;
+                            await this.fetchSchedules();
+                            UIAlert.toast('Jadwal berhasil diduplikat ke pintu tujuan.', 'success');
+                        } else {
+                            const err = await res.json();
+                            UIAlert.toast(err.detail || 'Gagal menduplikat jadwal.', 'error');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        UIAlert.toast('Tidak dapat terhubung ke server.', 'error');
+                    }
+                },
 
                 async toggleActive(schedule) {
                     const label = schedule.is_active ? 'nonaktifkan' : 'aktifkan';
@@ -562,10 +848,11 @@
                             body: JSON.stringify({ is_active: !schedule.is_active })
                         });
                         if (res.ok) {
-                            this.fetchSchedules();
+                            await this.fetchSchedules();
                             UIAlert.toast(`Jadwal "${schedule.access_level}" berhasil di${label}.`, 'success');
                         } else {
-                            UIAlert.toast('Gagal mengubah status jadwal.', 'error');
+                            const err = await res.json();
+                            UIAlert.toast(err.detail || 'Gagal mengubah status jadwal.', 'error');
                         }
                     } catch (e) {
                         console.error(e);
@@ -573,10 +860,10 @@
                     }
                 },
 
-                async deleteSchedule(id) {
+                async deleteSchedule(schedule) {
                     const ok = await UIAlert.confirm({
                         title: 'Hapus Jadwal Akses?',
-                        message: 'Yakin ingin menghapus aturan jadwal ini secara permanen?',
+                        message: `Yakin ingin menghapus jadwal "${schedule.access_level}" secara permanen?`,
                         type: 'warning',
                         icon: 'fa-trash-alt',
                         confirmText: 'Ya, Hapus',
@@ -585,22 +872,19 @@
                     });
                     if (!ok) return;
                     try {
-                        const res = await fetch(`/api/schedules/${id}`, { headers: this.getHeaders(), method: 'DELETE' });
+                        const res = await fetch(`/api/schedules/${schedule.id}`, { headers: this.getHeaders(), method: 'DELETE' });
                         if (res.ok) {
-                            this.fetchSchedules();
+                            await this.fetchSchedules();
                             UIAlert.toast('Jadwal berhasil dihapus.', 'success');
                         } else {
-                            UIAlert.toast('Gagal menghapus jadwal.', 'error');
+                            const err = await res.json();
+                            UIAlert.toast(err.detail || 'Gagal menghapus jadwal.', 'error', 'Tidak Dapat Menghapus');
                         }
                     } catch (e) {
                         console.error(e);
                         UIAlert.toast('Tidak dapat terhubung ke server.', 'error');
                     }
                 },
-
-                // ──────────────────────────────────
-                //  Day Helpers
-                // ──────────────────────────────────
 
                 toggleDay(day) {
                     const idx = this.selectedDays.indexOf(day);
@@ -620,17 +904,13 @@
                     return map[day] || day;
                 },
 
-                // ──────────────────────────────────
-                //  Style Helpers
-                // ──────────────────────────────────
-
                 levelBadge(level) {
                     const map = {
                         'level_1': 'bg-blue-100 text-blue-700',
                         'level_2': 'bg-yellow-100 text-yellow-700',
                         'level_3': 'bg-purple-100 text-purple-700'
                     };
-                    return map[level] || 'bg-gray-100 text-gray-700';
+                    return map[level] || 'bg-gray-100 text-gray-800';
                 }
             }));
         });

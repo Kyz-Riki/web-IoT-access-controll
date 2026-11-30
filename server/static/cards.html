@@ -50,15 +50,18 @@
         </datalist>
 
         <!-- Sidebar -->
-        <aside class="w-full md:w-64 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col h-[calc(100vh-56px)] md:h-screen sticky top-0">
+        <aside class="w-full md:w-64 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col md:h-screen sticky top-0">
             <div class="hidden md:flex items-center gap-3 px-6 py-5 border-b border-gray-200">
                 <img src="/static/img/LOGO SEKUNDER.png" alt="Valvindo Logo" class="w-8 h-8 object-contain">
                 <span class="font-bold text-lg tracking-tight" style="color: #002062;">Valvindo IoT</span>
             </div>
-            
+
             <nav class="flex-1 px-4 py-6 space-y-1 overflow-y-auto">
                 <a href="/" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900">
                     <i class="fas fa-home w-5 h-5 text-gray-400 text-center"></i> Dashboard
+                </a>
+                <a href="/doors" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))" style="display: none;">
+                    <i class="fas fa-door-open w-5 h-5 text-gray-400 text-center"></i> Pintu &amp; Akses
                 </a>
                 <a href="/users" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="localStorage.getItem('user_role') === 'owner'" style="display: none;">
                     <i class="fas fa-users w-5 h-5 text-gray-400 text-center"></i> Manajemen Akun
@@ -135,11 +138,19 @@
                         </button>
                     </div>
 
-                    <button @click="openBulkLevelModal()" x-show="summary.all > 0"
-                            class="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition shadow-sm flex items-center gap-1.5">
-                        <i class="fas fa-layer-group text-blue-500"></i>
-                        <span>Ubah Level per Divisi</span>
-                    </button>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <a href="/doors" x-show="doors.length > 0"
+                           class="px-3 py-1.5 text-xs font-medium text-gray-700 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition shadow-sm flex items-center gap-1.5">
+                            <i class="fas fa-table text-indigo-600"></i>
+                            <span>Matriks Pintu</span>
+                        </a>
+                        <button @click="openBulkAccessModal(selectedCardIds.length > 0 ? 'cards' : 'division')" x-show="summary.all > 0"
+                                class="px-3.5 py-1.5 text-xs font-semibold text-white bg-indigo-600 border border-indigo-600 rounded-lg hover:bg-indigo-700 transition shadow-sm flex items-center gap-1.5">
+                            <i class="fas fa-layer-group"></i>
+                            <span>Edit Jadwal Massal</span>
+                            <span x-show="selectedCardIds.length > 0" class="px-1.5 py-0.5 rounded bg-indigo-500 text-white font-bold" x-text="selectedCardIds.length + ' dipilih'"></span>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Filters -->
@@ -149,20 +160,26 @@
                             <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 text-xs"></i>
                             <input type="text" x-model="search" @input.debounce.400ms="page = 1; fetchCards()"
                                    placeholder="Cari nama / divisi / UID..."
-                                   class="pl-8 pr-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full sm:w-56">
+                                   class="pl-8 pr-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 w-full sm:w-48">
                         </div>
-                        <select x-model="filterDivision" @change="page = 1; fetchCards()" style="max-width: 185px;" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white truncate">
+                        <select x-model="filterDivision" @change="page = 1; fetchCards()" style="max-width: 170px;" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white truncate">
                             <option value="">Semua Divisi</option>
                             <option value="__NONE__">(Tanpa Divisi)</option>
                             <template x-for="div in divisions" :key="'fdiv-'+div">
                                 <option :value="div" x-text="div"></option>
                             </template>
                         </select>
-                        <select x-model="filterLevel" @change="page = 1; fetchCards()" style="max-width: 175px;" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white truncate">
+                        <select x-model="filterLevel" @change="page = 1; fetchCards()" style="max-width: 160px;" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white truncate">
                             <option value="">Semua Level</option>
                             <template x-for="lvl in getUniqueLevels()" :key="'flvl-'+lvl">
                                 <option :value="lvl" x-text="lvl"></option>
                             </template>
+                        </select>
+                        <select x-show="doors.length > 0" x-model="filterDoorMode" @change="page = 1; fetchCards()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
+                            <option value="">Semua Akses Pintu</option>
+                            <option value="manual">Hanya Manual (✏️)</option>
+                            <option value="denied">Ada Pintu Ditolak (⛔)</option>
+                            <option value="unscheduled">Jadwal Tanpa Jam (⚠️)</option>
                         </select>
                         <select x-model="filterStatus" @change="page = 1; fetchCards()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white">
                             <option value="">Semua Status</option>
@@ -170,52 +187,81 @@
                             <option value="false">Diblokir</option>
                         </select>
                     </div>
-                    <div class="text-xs text-gray-500 font-medium">
-                        Menampilkan: <span x-text="totalData" class="text-gray-900 font-bold"></span> data
+                    <div class="flex items-center gap-3 text-xs text-gray-500 font-medium">
+                        <span x-show="selectedCardIds.length > 0" class="text-indigo-700 font-semibold">
+                            <span x-text="selectedCardIds.length"></span> dipilih
+                            <button type="button" @click="selectedCardIds = []" class="ml-1 text-gray-400 hover:text-red-600 underline font-normal">Batal pilih</button>
+                        </span>
+                        <span>Menampilkan: <span x-text="totalData" class="text-gray-900 font-bold"></span> data</span>
                     </div>
                 </div>
 
                 <!-- Table (Fixed Layout — Tanpa Scroll Horizontal) -->
                 <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
                     <table class="w-full table-fixed divide-y divide-gray-200">
-                        <colgroup>
-                            <col style="width: 14%;">
-                            <col style="width: 22%;">
-                            <col style="width: 20%;">
-                            <col style="width: 18%;">
-                            <col style="width: 11%;">
-                            <col style="width: 15%;">
-                        </colgroup>
                         <thead class="bg-gray-50">
                             <tr>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">UID Kartu</th>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Nama Karyawan</th>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Divisi</th>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Level Akses</th>
-                                <th class="px-2 py-2.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
-                                <th class="px-3 py-2.5 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider">Aksi</th>
+                                <th class="px-2 py-2.5 text-center" style="width: 4%;">
+                                    <input type="checkbox" :checked="isAllPageSelected()" @change="toggleSelectAllPage($event.target.checked)"
+                                           class="rounded text-blue-600" title="Pilih semua di halaman ini">
+                                </th>
+                                <th class="px-2.5 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider"
+                                    :style="doors.length === 0 ? 'width: 14%;' : (doors.length <= 2 ? 'width: 12%;' : 'width: 11%;')">UID</th>
+                                <th class="px-2.5 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider"
+                                    :style="doors.length === 0 ? 'width: 22%;' : (doors.length <= 2 ? 'width: 19%;' : 'width: 17%;')">Karyawan</th>
+                                <th class="px-2.5 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider"
+                                    :style="doors.length === 0 ? 'width: 19%;' : (doors.length <= 2 ? 'width: 14%;' : 'width: 13%;')">Divisi</th>
+
+                                <!-- Jika belum ada pintu ESP32: tampilkan Level Akses bawaan -->
+                                <template x-if="doors.length === 0">
+                                    <th class="px-2.5 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider" style="width: 18%;">Level Akses</th>
+                                </template>
+
+                                <!-- Jika ada 1-3 pintu ESP32: tampilkan 1 kolom per pintu -->
+                                <template x-if="doors.length > 0 && doors.length <= 3">
+                                    <template x-for="d in doors" :key="'th-door-' + d.id">
+                                        <th class="px-2 py-2.5 text-left text-xs font-semibold text-blue-700 uppercase tracking-wider truncate"
+                                            :style="doors.length === 1 ? 'width: 28%;' : (doors.length === 2 ? 'width: 15.5%;' : 'width: 12.5%;')"
+                                            :title="d.name + ' (' + (d.esp_id || '') + ')'">
+                                            <i class="fas fa-door-closed mr-1 text-blue-500"></i><span x-text="d.name"></span>
+                                        </th>
+                                    </template>
+                                </template>
+
+                                <!-- Jika > 3 pintu: ringkas jadi 1 kolom Akses Pintu -->
+                                <template x-if="doors.length > 3">
+                                    <th class="px-2.5 py-2.5 text-left text-xs font-semibold text-blue-700 uppercase tracking-wider" style="width: 34%;">Akses Pintu</th>
+                                </template>
+
+                                <th class="px-2 py-2.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider" style="width: 8%;">Status</th>
+                                <th class="px-2.5 py-2.5 text-right text-xs font-semibold text-gray-500 uppercase tracking-wider"
+                                    :style="doors.length === 0 ? 'width: 15%;' : 'width: 12%;'">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="bg-white divide-y divide-gray-200">
                             <template x-for="card in cards" :key="card.id">
-                                <tr class="hover:bg-gray-50 transition-colors">
-                                    <td class="px-3 py-2.5 text-xs">
+                                <tr class="hover:bg-gray-50 transition-colors" :class="selectedCardIds.includes(card.id) ? 'bg-indigo-50' : ''">
+                                    <td class="px-2 py-2.5 text-center">
+                                        <input type="checkbox" :checked="selectedCardIds.includes(card.id)" @change="toggleCardSelection(card.id)"
+                                               class="rounded text-blue-600">
+                                    </td>
+                                    <td class="px-2.5 py-2.5 text-xs">
                                         <template x-if="card.uid">
                                             <span class="block font-mono font-medium text-gray-700 truncate" :title="card.uid" x-text="card.uid"></span>
                                         </template>
                                         <template x-if="!card.uid">
-                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-yellow-100 text-yellow-800 border border-yellow-200 max-w-full truncate" title="Belum Ada Kartu">
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-medium bg-yellow-100 text-yellow-800 border border-yellow-200 max-w-full truncate" title="Belum Ada Kartu">
                                                 <i class="fas fa-clock text-xs flex-shrink-0"></i>
-                                                <span class="truncate">Belum Ada</span>
+                                                <span class="truncate">Belum</span>
                                             </span>
                                         </template>
                                     </td>
-                                    <td class="px-3 py-2.5 text-xs font-semibold text-gray-900">
+                                    <td class="px-2.5 py-2.5 text-xs font-semibold text-gray-900">
                                         <div class="truncate" :title="card.employee_name || card.card_holder" x-text="card.employee_name || card.card_holder"></div>
                                     </td>
-                                    <td class="px-3 py-2.5 text-xs">
+                                    <td class="px-2.5 py-2.5 text-xs">
                                         <template x-if="card.division">
-                                            <span class="inline-block max-w-full truncate px-2 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100 align-middle"
+                                            <span class="inline-block max-w-full truncate px-1.5 py-0.5 rounded text-xs font-medium bg-blue-50 text-blue-700 border border-blue-100 align-middle"
                                                   :title="card.division"
                                                   x-text="card.division"></span>
                                         </template>
@@ -223,48 +269,92 @@
                                             <span class="text-xs text-gray-400 italic">-</span>
                                         </template>
                                     </td>
-                                    <td class="px-3 py-2.5 text-xs">
-                                        <span class="inline-block max-w-full truncate px-2 py-0.5 rounded text-xs font-semibold align-middle"
-                                              :class="(card.access_level || '').toLowerCase() === 'admin' ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-gray-100 text-gray-700'"
-                                              :title="card.access_level"
-                                              x-text="card.access_level"></span>
-                                    </td>
+
+                                    <!-- Kolom Level Akses (bila belum ada pintu) -->
+                                    <template x-if="doors.length === 0">
+                                        <td class="px-2.5 py-2.5 text-xs">
+                                            <span class="inline-block max-w-full truncate px-2 py-0.5 rounded text-xs font-semibold align-middle"
+                                                  :class="(card.access_level || '').toLowerCase() === 'admin' ? 'bg-purple-50 text-purple-700 border border-purple-200' : 'bg-gray-100 text-gray-700'"
+                                                  :title="card.access_level"
+                                                  x-text="card.access_level"></span>
+                                        </td>
+                                    </template>
+
+                                    <!-- Kolom per Pintu (1-3 pintu) -->
+                                    <template x-if="doors.length > 0 && doors.length <= 3">
+                                        <template x-for="d in doors" :key="'td-' + card.id + '-' + d.id">
+                                            <td class="px-2 py-2.5 text-xs">
+                                                <template x-if="getCardDoorInfo(card, d.id)">
+                                                    <div class="min-w-0">
+                                                        <span x-show="getCardDoorInfo(card, d.id).is_admin_locked"
+                                                              class="inline-flex items-center gap-1 max-w-full truncate px-1.5 py-0.5 rounded text-xs font-bold bg-purple-100 text-purple-800 border border-purple-200"
+                                                              title="Admin: Wajib akses 24/7 semua pintu">
+                                                            <i class="fas fa-lock text-xs flex-shrink-0"></i>
+                                                            <span class="truncate">Admin 24/7</span>
+                                                        </span>
+                                                        <span x-show="!getCardDoorInfo(card, d.id).is_admin_locked && !getCardDoorInfo(card, d.id).allowed"
+                                                              class="inline-flex items-center gap-1 max-w-full truncate px-1.5 py-0.5 rounded text-xs font-semibold bg-red-50 text-red-700 border border-red-200"
+                                                              :title="getDoorTooltip(getCardDoorInfo(card, d.id))">
+                                                            <span class="truncate" x-text="(getCardDoorInfo(card, d.id).source === 'manual' ? '✏️ ' : '') + '⛔ Tidak ada akses'"></span>
+                                                        </span>
+                                                        <span x-show="!getCardDoorInfo(card, d.id).is_admin_locked && getCardDoorInfo(card, d.id).allowed"
+                                                              class="inline-flex items-center gap-1 max-w-full truncate px-1.5 py-0.5 rounded text-xs font-medium border"
+                                                              :class="getCardDoorInfo(card, d.id).source === 'manual' ? 'bg-purple-50 text-purple-800 border-purple-200 font-semibold' : (getCardDoorInfo(card, d.id).source === 'division' ? 'bg-blue-50 text-blue-800 border-blue-200' : 'bg-gray-100 text-gray-700 border-gray-200')"
+                                                              :title="getDoorTooltip(getCardDoorInfo(card, d.id))">
+                                                            <span class="truncate" x-text="(getCardDoorInfo(card, d.id).source === 'manual' ? '✏️ ' : '') + (getCardDoorInfo(card, d.id).access_level || '-') + (getCardDoorInfo(card, d.id).unscheduled_warning ? ' ⚠️' : '')"></span>
+                                                        </span>
+                                                    </div>
+                                                </template>
+                                            </td>
+                                        </template>
+                                    </template>
+
+                                    <!-- Kolom Ringkas (>3 pintu) -->
+                                    <template x-if="doors.length > 3">
+                                        <td class="px-2.5 py-2.5 text-xs">
+                                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold border"
+                                                  :class="(card.access_level || '').toLowerCase() === 'admin' ? 'bg-purple-100 text-purple-800 border-purple-200' : 'bg-blue-50 text-blue-800 border-blue-200'"
+                                                  :title="getCardAllDoorsTooltip(card)"
+                                                  x-text="getCardCompactDoorsLabel(card)"></span>
+                                        </td>
+                                    </template>
+
                                     <td class="px-2 py-2.5 text-center">
                                         <template x-if="!card.uid">
-                                            <span class="px-2 py-0.5 inline-flex text-xs font-semibold rounded border bg-yellow-100 border-yellow-200 text-yellow-800" title="Menunggu Kartu">
-                                                Menunggu
+                                            <span class="px-1.5 py-0.5 inline-flex text-xs font-semibold rounded border bg-yellow-100 border-yellow-200 text-yellow-800" title="Menunggu Kartu">
+                                                Tunggu
                                             </span>
                                         </template>
                                         <template x-if="card.uid">
                                             <button @click="toggleStatus(card)"
-                                                    class="px-2 py-0.5 inline-flex text-xs font-semibold rounded border transition-colors"
+                                                    class="px-1.5 py-0.5 inline-flex text-xs font-semibold rounded border transition-colors"
                                                     :class="card.is_active ? 'bg-green-50 border-green-200 text-green-700 hover:bg-red-50 hover:border-red-200 hover:text-red-700' : 'bg-gray-100 border-gray-200 text-gray-600 hover:bg-green-50 hover:border-green-200 hover:text-green-700'">
-                                                <span x-text="card.is_active ? 'Aktif' : 'Diblokir'"></span>
+                                                <span x-text="card.is_active ? 'Aktif' : 'Blokir'"></span>
                                             </button>
                                         </template>
                                     </td>
-                                    <td class="px-3 py-2.5 whitespace-nowrap text-right text-xs font-medium space-x-1">
+                                    <td class="px-2.5 py-2.5 whitespace-nowrap text-right text-xs font-medium space-x-0.5">
                                         <button x-show="!card.uid" @click="startRegisterForEmployee(card)" title="Scan & Pasangkan Kartu RFID"
-                                                class="text-green-700 hover:text-green-900 bg-green-50 hover:bg-green-100 border border-green-300 px-2 py-1 rounded transition-colors text-xs font-semibold">
-                                            <i class="fas fa-wifi mr-1"></i>Scan
+                                                class="text-green-700 hover:text-green-900 bg-green-50 hover:bg-green-100 border border-green-300 px-1.5 py-1 rounded transition-colors text-xs font-semibold">
+                                            <i class="fas fa-wifi"></i>
                                         </button>
-                                        <button @click="openEditModal(card)" title="Edit Data"
-                                                class="text-blue-600 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2 py-1 rounded transition-colors text-xs">
+                                        <button @click="openEditModal(card)" title="Edit Data & Jadwal per Pintu"
+                                                class="text-blue-600 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-1.5 py-1 rounded transition-colors text-xs">
                                             <i class="fas fa-edit"></i>
                                         </button>
-                                        <button x-show="card.uid" @click="unlinkCard(card)" title="Lepas UID kartu (data karyawan tetap disimpan untuk ganti kartu baru)"
-                                                class="text-yellow-700 hover:text-yellow-900 bg-yellow-100 hover:bg-yellow-200 px-2 py-1 rounded transition-colors text-xs">
+                                        <button x-show="card.uid" @click="unlinkCard(card)" title="Lepas UID kartu"
+                                                class="text-yellow-700 hover:text-yellow-900 bg-yellow-100 hover:bg-yellow-200 px-1.5 py-1 rounded transition-colors text-xs">
                                             <i class="fas fa-unlink"></i>
                                         </button>
                                         <button @click="deleteCard(card)" title="Hapus permanen"
-                                                class="text-red-600 hover:text-red-900 bg-red-50 hover:bg-red-100 px-2 py-1 rounded transition-colors text-xs">
+                                                class="text-red-600 hover:text-red-900 bg-red-50 hover:bg-red-100 px-1.5 py-1 rounded transition-colors text-xs">
                                             <i class="fas fa-trash"></i>
                                         </button>
                                     </td>
                                 </tr>
                             </template>
                             <tr x-show="cards.length === 0">
-                                <td colspan="6" class="px-6 py-10 text-center text-gray-500">
+                                <td :colspan="doors.length === 0 ? 7 : (doors.length <= 3 ? 6 + doors.length : 7)" class="px-6 py-10 text-center text-gray-500">
                                     <i class="fas fa-inbox text-4xl mb-3 text-gray-300 block"></i>
                                     <p class="font-medium text-gray-600 text-sm">Tidak ada data kartu atau karyawan ditemukan.</p>
                                     <p class="text-xs text-gray-400 mt-1">Mulai dengan klik <strong>Import Karyawan</strong> atau <strong>Registrasi Kartu</strong>.</p>
@@ -795,7 +885,7 @@
                             <div class="bg-gray-50 px-6 py-4 border-t border-gray-200 flex flex-wrap flex-row-reverse gap-2">
                                 <button type="submit" x-show="!scannedAlreadyRegistered"
                                         :disabled="registerMode === 'select' && selectedEmployeeId === null"
-                                        class="inline-flex justify-center items-center rounded-lg border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition">
+                                        class="inline-flex justify-center items-center rounded-lg border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 transition">
                                     <i class="fas fa-save mr-2"></i>Simpan Kartu
                                 </button>
                                 <button type="button" x-show="!scannedAlreadyRegistered && !scanTargetEmployee"
@@ -878,70 +968,119 @@
         </div>
 
         <!-- ======================================================= -->
-        <!--  MODAL 4: Edit Kartu / Karyawan                         -->
+        <!--  MODAL 4: Edit Kartu / Karyawan + Jadwal per Pintu      -->
         <!-- ======================================================= -->
         <div x-show="editModalOpen" style="display: none;" class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
-            <div class="flex items-center justify-center min-h-screen px-4">
-                <div @click="editModalOpen = false" class="fixed inset-0 bg-gray-900 bg-opacity-50 backdrop-blur-sm"></div>
-                
-                <div class="inline-block bg-white rounded-xl text-left overflow-hidden shadow-xl transform sm:max-w-lg w-full relative z-10 border border-gray-200 animate-fadeIn">
+            <div class="flex items-center justify-center min-h-screen px-4 py-6">
+                <div @click="editModalOpen = false" class="fixed inset-0 bg-gray-900 bg-opacity-50"></div>
+
+                <div class="inline-block bg-white rounded-xl text-left overflow-hidden shadow-xl transform w-full relative z-10 border border-gray-200 animate-fadeIn"
+                     :class="doors.length > 0 ? 'sm:max-w-2xl' : 'sm:max-w-lg'">
                     <form @submit.prevent="updateCard()">
-                        <div class="px-6 pt-6 pb-4">
-                            <h3 class="text-xl font-bold text-gray-900 mb-5">Edit Data Kartu &amp; Karyawan</h3>
+                        <div class="px-6 pt-5 pb-4 overflow-y-auto" style="max-height: 78vh;">
+                            <h3 class="text-lg font-bold text-gray-900 mb-4">Edit Data Kartu &amp; Jadwal per Pintu</h3>
                             <div class="space-y-4">
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700">UID Kartu</label>
-                                    <div class="mt-1 bg-gray-50 border border-gray-300 rounded-lg px-3 py-2.5 text-sm font-mono"
-                                         :class="editData.uid ? 'text-gray-700' : 'text-yellow-700 italic'"
-                                         x-text="editData.uid || 'Belum Ada Kartu'"></div>
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700">Nama Karyawan</label>
-                                    <input type="text" x-model="editData.employee_name" required class="mt-1 block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
-                                </div>
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700">Divisi <span class="text-xs font-normal text-gray-400">(opsional)</span></label>
-                                    <input type="text" x-model="editData.division" list="division-datalist" placeholder="Contoh: Engineering, Produksi, HRD..."
-                                           class="mt-1 block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
-                                </div>
-                                <div class="space-y-1.5">
-                                    <div class="flex items-center justify-between">
-                                        <label class="block text-sm font-medium text-gray-700">Level Akses</label>
-                                        <button type="button" @click="toggleCustomLevel('edit')" class="text-xs text-blue-600 hover:text-blue-800 font-medium">
-                                            <span x-text="editCustomLevelMode ? '← Pilih dari Dropdown' : '+ Ketik Level Baru'"></span>
-                                        </button>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">UID Kartu</label>
+                                        <div class="bg-gray-50 border border-gray-300 rounded-lg px-3 py-2 text-xs font-mono"
+                                             :class="editData.uid ? 'text-gray-700' : 'text-yellow-700 italic'"
+                                             x-text="editData.uid || 'Belum Ada Kartu'"></div>
                                     </div>
-
-                                    <!-- Dropdown Mode -->
-                                    <div x-show="!editCustomLevelMode">
-                                        <select x-model="editData.access_level" required
-                                                class="block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm bg-white">
-                                            <option value="admin">admin (Akses Penuh 24/7)</option>
-                                            <template x-for="lvl in getSelectableLevels(editData.access_level)" :key="'edit-'+lvl">
-                                                <option :value="lvl" :selected="lvl === editData.access_level" x-text="lvl"></option>
-                                            </template>
-                                        </select>
+                                    <div>
+                                        <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Nama Karyawan</label>
+                                        <input type="text" x-model="editData.employee_name" required class="block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs">
                                     </div>
-
-                                    <!-- Custom Input Mode -->
-                                    <div x-show="editCustomLevelMode" style="display: none;">
-                                        <input type="text" x-model="editCustomLevelInput" placeholder="Ketik nama level baru..."
-                                               class="block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                                               @input="editData.access_level = editCustomLevelInput">
-                                    </div>
-
-                                    <p class="text-xs text-gray-500 mt-1">
-                                        <i class="fas fa-info-circle mr-1"></i>Pilih level akses yang sesuai dengan jadwal di menu <a href="/schedules" class="text-blue-600 font-medium hover:underline">Jadwal Akses</a>.
-                                    </p>
                                 </div>
-                                <div class="flex items-center mt-2" x-show="editData.uid">
+
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Divisi <span class="font-normal text-gray-400">(opsional)</span></label>
+                                        <input type="text" x-model="editData.division" list="division-datalist" placeholder="Contoh: Engineering, Produksi, HRD..."
+                                               class="block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs">
+                                    </div>
+                                    <div class="space-y-1">
+                                        <div class="flex items-center justify-between">
+                                            <label class="block text-xs font-semibold text-gray-600 uppercase">Level Bawaan</label>
+                                            <button type="button" @click="toggleCustomLevel('edit')" class="text-xs text-blue-600 hover:text-blue-800 font-medium">
+                                                <span x-text="editCustomLevelMode ? '← Dropdown' : '+ Ketik Baru'"></span>
+                                            </button>
+                                        </div>
+                                        <div x-show="!editCustomLevelMode">
+                                            <select x-model="editData.access_level" required
+                                                    class="block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs bg-white">
+                                                <option value="admin">admin (Wajib 24/7 Semua Pintu)</option>
+                                                <template x-for="lvl in getSelectableLevels(editData.access_level)" :key="'edit-'+lvl">
+                                                    <option :value="lvl" :selected="lvl === editData.access_level" x-text="lvl"></option>
+                                                </template>
+                                            </select>
+                                        </div>
+                                        <div x-show="editCustomLevelMode" style="display: none;">
+                                            <input type="text" x-model="editCustomLevelInput" placeholder="Ketik nama level baru..."
+                                                   class="block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs"
+                                                   @input="editData.access_level = editCustomLevelInput">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center" x-show="editData.uid">
                                     <input id="edit_is_active" type="checkbox" x-model="editData.is_active" class="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 rounded">
-                                    <label for="edit_is_active" class="ml-2 block text-sm font-medium text-gray-900">Kartu Aktif (Bisa digunakan)</label>
+                                    <label for="edit_is_active" class="ml-2 block text-xs font-medium text-gray-900">Kartu Aktif (Bisa digunakan untuk tap di pintu)</label>
+                                </div>
+
+                                <!-- Section Jadwal per Pintu (Override Manual Perorangan) -->
+                                <div x-show="doors.length > 0" class="border-t border-gray-200 pt-4 space-y-2.5">
+                                    <div class="flex items-center justify-between">
+                                        <div>
+                                            <h4 class="text-sm font-bold text-gray-900"><i class="fas fa-door-open text-blue-600 mr-1.5"></i>Jadwal per Pintu (Edit Manual Perorangan)</h4>
+                                            <p class="text-xs text-gray-500">Biarkan "Ikut Divisi / Bawaan" atau atur pengecualian khusus untuk karyawan ini.</p>
+                                        </div>
+                                    </div>
+
+                                    <!-- Locked banner untuk Admin -->
+                                    <div x-show="(editData.access_level || '').trim().toLowerCase() === 'admin'"
+                                         class="p-3 bg-purple-50 border border-purple-200 rounded-lg flex items-center gap-2.5 text-xs text-purple-800">
+                                        <i class="fas fa-lock text-purple-600 text-base"></i>
+                                        <div>
+                                            <strong>Admin Wajib 24/7 Semua Pintu</strong>
+                                            <p class="text-purple-700 mt-0.5">Kartu level Admin selalu diizinkan masuk ke semua pintu 24/7 dan tidak dapat dibatasi per pintu. Nonaktifkan kartu di atas jika ingin memblokir sementara.</p>
+                                        </div>
+                                    </div>
+
+                                    <!-- Daftar Pintu untuk Non-Admin -->
+                                    <div x-show="(editData.access_level || '').trim().toLowerCase() !== 'admin'" class="space-y-2">
+                                        <template x-for="ed in editDoors" :key="'ed-' + ed.door_id">
+                                            <div class="p-3 rounded-lg border bg-gray-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                                 :class="ed.formValue !== '__INHERIT__' ? 'border-purple-300 bg-purple-50' : 'border-gray-200'">
+                                                <div class="min-w-0 sm:w-5/12">
+                                                    <div class="text-xs font-bold text-gray-900 truncate" x-text="ed.door_name"></div>
+                                                    <div class="text-xs text-gray-500 truncate" :title="ed.inherited_label" x-text="ed.inherited_label"></div>
+                                                </div>
+                                                <div class="flex items-center gap-1.5 sm:w-7/12">
+                                                    <select x-model="ed.formValue"
+                                                            class="flex-1 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                                        <option value="__INHERIT__">↺ Ikut Divisi / Bawaan</option>
+                                                        <option value="__DENY__">⛔ Tidak ada akses (Manual)</option>
+                                                        <template x-for="lvl in (ed.valid_levels || [])" :key="'edopt-' + ed.door_id + '-' + lvl">
+                                                            <option :value="'LVL:' + lvl" :selected="ed.formValue === ('LVL:' + lvl)" x-text="'✏️ ' + lvl"></option>
+                                                        </template>
+                                                    </select>
+                                                    <button type="button" x-show="ed.formValue !== '__INHERIT__'" @click="ed.formValue = '__INHERIT__'"
+                                                            class="px-2 py-1.5 text-xs bg-white border border-gray-300 text-gray-600 hover:text-blue-600 rounded-lg flex-shrink-0"
+                                                            title="Kembalikan ke jadwal divisi / bawaan">
+                                                        <i class="fas fa-undo"></i>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        </template>
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                        <div class="bg-gray-50 px-6 py-4 border-t border-gray-200 flex flex-row-reverse gap-2">
-                            <button type="submit" class="inline-flex justify-center rounded-lg border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 transition">Simpan</button>
+                        <div class="bg-gray-50 px-6 py-3.5 border-t border-gray-200 flex flex-row-reverse gap-2">
+                            <button type="submit" class="inline-flex justify-center rounded-lg border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-sm font-medium text-white hover:bg-blue-700 transition">
+                                <i class="fas fa-save mr-1.5"></i>Simpan Perubahan
+                            </button>
                             <button type="button" @click="editModalOpen = false" class="inline-flex justify-center rounded-lg border border-gray-300 shadow-sm px-4 py-2 bg-white text-sm font-medium text-gray-700 hover:bg-gray-50 transition">Batal</button>
                         </div>
                     </form>
@@ -950,43 +1089,197 @@
         </div>
 
         <!-- ======================================================= -->
-        <!--  MODAL 5: Ubah Level Akses Massal per Divisi            -->
+        <!--  MODAL 5: Edit Jadwal Massal (Multi-Pintu & Per Divisi) -->
         <!-- ======================================================= -->
         <div x-show="bulkModalOpen" style="display: none;" class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
-            <div class="flex items-center justify-center min-h-screen px-4">
-                <div @click="bulkModalOpen = false" class="fixed inset-0 bg-gray-900 bg-opacity-50 backdrop-blur-sm"></div>
+            <div class="flex items-center justify-center min-h-screen px-4 py-6">
+                <div @click="bulkModalOpen = false" class="fixed inset-0 bg-gray-900 bg-opacity-50"></div>
 
-                <div class="inline-block bg-white rounded-xl text-left overflow-hidden shadow-xl transform sm:max-w-md w-full relative z-10 border border-gray-200 animate-fadeIn">
-                    <form @submit.prevent="submitBulkLevel()">
-                        <div class="px-6 pt-6 pb-4">
-                            <h3 class="text-lg font-bold text-gray-900 mb-1">Ubah Level Akses per Divisi</h3>
-                            <p class="text-xs text-gray-500 mb-4">Mengubah level akses seluruh karyawan/kartu pada divisi yang dipilih sekaligus.</p>
-                            <div class="space-y-4">
+                <div class="inline-block bg-white rounded-xl text-left overflow-hidden shadow-xl transform sm:max-w-2xl w-full relative z-10 border border-gray-200 animate-fadeIn">
+                    <form @submit.prevent="submitBulkAccess()">
+                        <div class="px-6 pt-5 pb-4 overflow-y-auto space-y-4" style="max-height: 80vh;">
+                            <div class="flex items-start justify-between">
                                 <div>
-                                    <label class="block text-sm font-medium text-gray-700 mb-1">Target Divisi</label>
-                                    <select x-model="bulkData.division" required class="block w-full border border-gray-300 rounded-lg py-2 px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                                        <option value="" disabled>-- Pilih Divisi --</option>
-                                        <option value="__NONE__">(Tanpa Divisi)</option>
-                                        <template x-for="div in divisions" :key="'blk-'+div">
-                                            <option :value="div" x-text="div"></option>
-                                        </template>
-                                    </select>
+                                    <h3 class="text-lg font-bold text-gray-900">Edit Jadwal Massal</h3>
+                                    <p class="text-xs text-gray-500">Terapkan jadwal berbeda untuk Pintu 1, Pintu 2, dst. sekaligus ke satu atau beberapa divisi (atau karyawan terpilih).</p>
                                 </div>
-                                <div>
-                                    <label class="block text-sm font-medium text-gray-700 mb-1">Level Akses Baru</label>
-                                    <select x-model="bulkData.access_level" required class="block w-full border border-gray-300 rounded-lg py-2 px-3 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
-                                        <option value="" disabled>-- Pilih Level Akses --</option>
-                                        <option value="admin">admin (Akses Penuh 24/7)</option>
-                                        <template x-for="lvl in getSelectableLevels()" :key="'blklvl-'+lvl">
-                                            <option :value="lvl" x-text="lvl"></option>
-                                        </template>
-                                    </select>
-                                </div>
+                                <button type="button" @click="bulkModalOpen = false" class="text-gray-400 hover:text-gray-600 p-1"><i class="fas fa-times"></i></button>
                             </div>
+
+                            <!-- Fallback jika belum ada pintu ESP32 -->
+                            <template x-if="doors.length === 0">
+                                <div class="space-y-4">
+                                    <div class="p-3 bg-yellow-50 border border-yellow-200 rounded-lg text-xs text-yellow-800">
+                                        <i class="fas fa-info-circle mr-1"></i>Belum ada pintu ESP32 terdaftar. Mode ini mengubah Level Akses bawaan per divisi.
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">Target Divisi</label>
+                                        <select x-model="legacyBulk.division" required class="block w-full border border-gray-300 rounded-lg py-2 px-3 text-sm bg-white">
+                                            <option value="" disabled>-- Pilih Divisi --</option>
+                                            <option value="__NONE__">(Tanpa Divisi)</option>
+                                            <template x-for="div in divisions" :key="'lblk-'+div">
+                                                <option :value="div" x-text="div"></option>
+                                            </template>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-1">Level Akses Baru</label>
+                                        <select x-model="legacyBulk.access_level" required class="block w-full border border-gray-300 rounded-lg py-2 px-3 text-sm bg-white">
+                                            <option value="" disabled>-- Pilih Level Akses --</option>
+                                            <option value="admin">admin (Akses Penuh 24/7)</option>
+                                            <template x-for="lvl in getSelectableLevels()" :key="'lblklvl-'+lvl">
+                                                <option :value="lvl" x-text="lvl"></option>
+                                            </template>
+                                        </select>
+                                    </div>
+                                </div>
+                            </template>
+
+                            <!-- Mode Multi-Pintu (doors.length > 0) -->
+                            <template x-if="doors.length > 0">
+                                <div class="space-y-4">
+                                    <!-- Target Toggle -->
+                                    <div class="grid grid-cols-2 gap-2 bg-gray-100 p-1 rounded-lg">
+                                        <button type="button" @click="bulkForm.target = 'division'; refreshBulkPreview()"
+                                                class="px-3 py-1.5 rounded-md text-xs font-semibold transition"
+                                                :class="bulkForm.target === 'division' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'">
+                                            <i class="fas fa-sitemap mr-1.5"></i>Per Divisi (Karyawan baru otomatis ikut)
+                                        </button>
+                                        <button type="button" @click="bulkForm.target = 'cards'; refreshBulkPreview()"
+                                                class="px-3 py-1.5 rounded-md text-xs font-semibold transition"
+                                                :class="bulkForm.target === 'cards' ? 'bg-blue-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900'">
+                                            <i class="fas fa-user-check mr-1.5"></i>Karyawan Terpilih (<span x-text="selectedCardIds.length"></span>)
+                                        </button>
+                                    </div>
+
+                                    <!-- Target: Per Divisi (Multi-checkbox) -->
+                                    <div x-show="bulkForm.target === 'division'" class="space-y-2">
+                                        <div class="flex items-center justify-between">
+                                            <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider">Pilih Divisi</label>
+                                            <div class="flex gap-2 text-xs">
+                                                <button type="button" @click="bulkForm.divisions = [...divisions]; refreshBulkPreview()" class="text-blue-600 hover:underline">Pilih Semua</button>
+                                                <span class="text-gray-300">|</span>
+                                                <button type="button" @click="bulkForm.divisions = []; bulkPreview = null" class="text-gray-500 hover:underline">Kosongkan</button>
+                                            </div>
+                                        </div>
+                                        <div class="flex flex-wrap gap-1.5 p-2.5 bg-gray-50 border border-gray-200 rounded-lg overflow-y-auto" style="max-height: 120px;">
+                                            <template x-for="div in divisions" :key="'bdiv-' + div">
+                                                <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs cursor-pointer transition-colors"
+                                                       :class="bulkForm.divisions.includes(div) ? 'bg-blue-600 text-white border-blue-600 font-semibold' : 'bg-white text-gray-700 border-gray-300 hover:border-blue-400'">
+                                                    <input type="checkbox" class="hidden" :checked="bulkForm.divisions.includes(div)" @change="toggleBulkDivision(div)">
+                                                    <i class="fas text-xs" :class="bulkForm.divisions.includes(div) ? 'fa-check-square' : 'fa-square text-gray-300'"></i>
+                                                    <span x-text="div"></span>
+                                                </label>
+                                            </template>
+                                            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs cursor-pointer transition-colors"
+                                                   :class="bulkForm.divisions.includes('__NONE__') ? 'bg-blue-600 text-white border-blue-600 font-semibold' : 'bg-white text-gray-600 border-gray-300 hover:border-blue-400'">
+                                                <input type="checkbox" class="hidden" :checked="bulkForm.divisions.includes('__NONE__')" @change="toggleBulkDivision('__NONE__')">
+                                                <i class="fas text-xs" :class="bulkForm.divisions.includes('__NONE__') ? 'fa-check-square' : 'fa-square text-gray-300'"></i>
+                                                <span>(Tanpa Divisi)</span>
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <!-- Target: Karyawan Terpilih -->
+                                    <div x-show="bulkForm.target === 'cards'" class="p-3 rounded-lg border text-xs"
+                                         :class="selectedCardIds.length > 0 ? 'bg-indigo-50 border-indigo-200 text-indigo-800' : 'bg-yellow-50 border-yellow-200 text-yellow-800'">
+                                        <span x-show="selectedCardIds.length > 0">
+                                            <i class="fas fa-check-circle mr-1"></i>
+                                            Akan menerapkan jadwal manual ke <strong x-text="selectedCardIds.length"></strong> karyawan yang dicentang di tabel.
+                                        </span>
+                                        <span x-show="selectedCardIds.length === 0">
+                                            <i class="fas fa-exclamation-triangle mr-1"></i>
+                                            Belum ada karyawan yang dicentang di tabel. Tutup modal ini dan centang karyawan yang ingin diubah terlebih dahulu.
+                                        </span>
+                                    </div>
+
+                                    <!-- Pengaturan Jadwal per Pintu -->
+                                    <div class="space-y-2">
+                                        <label class="block text-xs font-bold text-gray-700 uppercase tracking-wider">Atur Jadwal untuk Setiap Pintu</label>
+                                        <div class="space-y-2">
+                                            <template x-for="bd in bulkForm.doors" :key="'bd-' + bd.door_id">
+                                                <div class="p-3 rounded-lg border bg-gray-50 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                                                     :class="bd.formValue !== '__UNCHANGED__' ? 'border-blue-300 bg-blue-50' : 'border-gray-200'">
+                                                    <div class="min-w-0 sm:w-5/12">
+                                                        <div class="text-xs font-bold text-gray-900 truncate">
+                                                            <i class="fas fa-door-closed text-blue-600 mr-1"></i>
+                                                            <span x-text="bd.door_name"></span>
+                                                        </div>
+                                                        <div class="text-xs text-gray-400 font-mono truncate" x-text="bd.esp_id || ('Door #' + bd.door_id)"></div>
+                                                    </div>
+                                                    <div class="sm:w-7/12">
+                                                        <select x-model="bd.formValue" @change="refreshBulkPreview()"
+                                                                class="w-full border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                                            <option value="__UNCHANGED__">— Tidak diubah</option>
+                                                            <option value="__DENY__">⛔ Tidak ada akses di pintu ini</option>
+                                                            <option value="__RESET__" x-text="bulkForm.target === 'cards' ? '↺ Kembalikan ke jadwal divisi / bawaan' : '↺ Reset ke jadwal bawaan karyawan'"></option>
+                                                            <template x-for="lvl in (doorValidLevels[bd.door_id] || [])" :key="'bopt-' + bd.door_id + '-' + lvl">
+                                                                <option :value="'LVL:' + lvl" x-text="lvl"></option>
+                                                            </template>
+                                                        </select>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                        <p class="text-xs text-gray-500">
+                                            <i class="fas fa-filter mr-1 text-blue-500"></i>Dropdown tiap pintu hanya menampilkan jadwal yang tertaut ke pintu tersebut atau <em>Semua Pintu</em>.
+                                        </p>
+                                    </div>
+
+                                    <!-- Opsi Jadwal Manual (khusus Per Divisi) -->
+                                    <div x-show="bulkForm.target === 'division'" class="bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1.5">
+                                        <div class="text-xs font-bold text-gray-700">Karyawan yang sudah punya jadwal MANUAL di divisi ini:</div>
+                                        <label class="flex items-center gap-2 text-xs text-gray-800 cursor-pointer">
+                                            <input type="radio" name="bulk_ow" :value="false" @change="bulkForm.overwrite_manual = false; refreshBulkPreview()" :checked="!bulkForm.overwrite_manual" class="text-blue-600">
+                                            <span><strong>Pertahankan jadwal manual mereka</strong> (direkomendasikan)</span>
+                                        </label>
+                                        <label class="flex items-center gap-2 text-xs text-gray-800 cursor-pointer">
+                                            <input type="radio" name="bulk_ow" :value="true" @change="bulkForm.overwrite_manual = true; refreshBulkPreview()" :checked="bulkForm.overwrite_manual" class="text-blue-600">
+                                            <span>Timpa juga — samakan semua mengikuti aturan divisi baru</span>
+                                        </label>
+                                    </div>
+
+                                    <!-- Live Preview Dampak -->
+                                    <div x-show="bulkPreview" class="bg-blue-50 border border-blue-200 rounded-lg p-3.5 text-xs space-y-1.5">
+                                        <div class="font-bold text-blue-900 flex items-center justify-between">
+                                            <span><i class="fas fa-eye mr-1.5"></i>Preview Dampak Perubahan</span>
+                                            <span class="text-blue-700" x-text="(bulkPreview ? bulkPreview.affected_non_admin_cards : 0) + ' karyawan target'"></span>
+                                        </div>
+                                        <template x-if="bulkPreview && bulkPreview.skipped_admin > 0">
+                                            <div class="text-purple-800 bg-purple-100 border border-purple-200 rounded px-2 py-1">
+                                                <i class="fas fa-lock mr-1"></i><strong x-text="bulkPreview.skipped_admin"></strong> kartu Admin otomatis dilewati (wajib 24/7 semua pintu).
+                                            </div>
+                                        </template>
+                                        <div class="space-y-1">
+                                            <template x-for="dp in (bulkPreview ? bulkPreview.doors : [])" :key="'bp-' + dp.door_id">
+                                                <div class="flex flex-wrap items-center justify-between bg-white border border-blue-100 rounded px-2.5 py-1.5 gap-1">
+                                                    <span class="font-bold text-gray-800" x-text="dp.door_name"></span>
+                                                    <div class="flex flex-wrap gap-1.5">
+                                                        <span x-show="dp.gained_access > 0" class="px-1.5 py-0.5 rounded bg-green-100 text-green-800 font-semibold" x-text="'+' + dp.gained_access + ' dapat akses'"></span>
+                                                        <span x-show="dp.lost_access > 0" class="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-semibold" x-text="'-' + dp.lost_access + ' dicabut'"></span>
+                                                        <span x-show="dp.schedule_changed > 0" class="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 font-semibold" x-text="dp.schedule_changed + ' ganti jadwal'"></span>
+                                                        <span x-show="dp.manual_preserved > 0" class="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 font-semibold" x-text="dp.manual_preserved + ' manual dipertahankan'"></span>
+                                                        <span x-show="dp.manual_overwritten > 0" class="px-1.5 py-0.5 rounded bg-yellow-100 text-yellow-800 font-semibold" x-text="dp.manual_overwritten + ' manual ditimpa'"></span>
+                                                        <span x-show="dp.will_change === 0 && dp.manual_preserved === 0 && dp.manual_overwritten === 0" class="text-gray-500">Aturan disimpan</span>
+                                                    </div>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </div>
+                                </div>
+                            </template>
                         </div>
-                        <div class="bg-gray-50 px-6 py-4 border-t border-gray-200 flex flex-row-reverse gap-2">
-                            <button type="submit" class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition">Terapkan</button>
-                            <button type="button" @click="bulkModalOpen = false" class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition">Batal</button>
+
+                        <div class="bg-gray-50 px-6 py-3.5 border-t border-gray-200 flex flex-row-reverse gap-2">
+                            <button type="submit" :disabled="bulkSubmitting || !canSubmitBulk()"
+                                    class="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition flex items-center gap-1.5">
+                                <i class="fas" :class="bulkSubmitting ? 'fa-spinner fa-spin' : 'fa-check'"></i>
+                                <span>Simpan &amp; Terapkan</span>
+                            </button>
+                            <button type="button" @click="bulkModalOpen = false"
+                                    class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition">
+                                Batal
+                            </button>
                         </div>
                     </form>
                 </div>
@@ -1003,13 +1296,17 @@
 
                 // === Table state ===
                 cards: [],
+                doors: [],
+                doorValidLevels: {},
                 divisions: [],
                 summary: { all: 0, registered: 0, unassigned: 0 },
                 search: '',
                 filterCardStatus: 'all',
                 filterDivision: '',
                 filterLevel: '',
+                filterDoorMode: '',
                 filterStatus: '',
+                selectedCardIds: [],
                 page: 1,
                 perPage: 25,
                 totalData: 0,
@@ -1041,12 +1338,16 @@
                 // === Edit state ===
                 editModalOpen: false,
                 editData: { id: null, uid: '', employee_name: '', division: '', access_level: '', is_active: true },
+                editDoors: [],
                 editCustomLevelMode: false,
                 editCustomLevelInput: '',
 
-                // === Bulk Level Modal state ===
+                // === Bulk Access Modal state (Multi-Pintu + Legacy fallback) ===
                 bulkModalOpen: false,
-                bulkData: { division: '', access_level: '' },
+                bulkSubmitting: false,
+                bulkForm: { target: 'division', divisions: [], doors: [], overwrite_manual: false },
+                bulkPreview: null,
+                legacyBulk: { division: '', access_level: '' },
 
                 // === Import Modal state ===
                 importModalOpen: false,
@@ -1087,11 +1388,87 @@
 
                 async refreshAll() {
                     await Promise.all([
+                        this.fetchDoors(),
                         this.fetchCards(),
                         this.fetchSummary(),
                         this.fetchDivisions(),
                         this.fetchScheduleLevels()
                     ]);
+                },
+
+                async fetchDoors() {
+                    try {
+                        const res = await fetch('/api/doors', { headers: this.getHeaders() });
+                        if (res.ok) {
+                            this.doors = await res.json();
+                        }
+                    } catch (e) { console.error(e); }
+                },
+
+                async fetchDoorValidLevels() {
+                    const map = {};
+                    await Promise.all(this.doors.map(async (d) => {
+                        try {
+                            const res = await fetch(`/api/schedules/levels?door_id=${d.id}`, { headers: this.getHeaders() });
+                            map[d.id] = res.ok ? await res.json() : [];
+                        } catch (e) { map[d.id] = []; }
+                    }));
+                    this.doorValidLevels = map;
+                },
+
+                // === Selection & Per-Door Cell Helpers ===
+                toggleCardSelection(id) {
+                    const idx = this.selectedCardIds.indexOf(id);
+                    if (idx >= 0) this.selectedCardIds.splice(idx, 1);
+                    else this.selectedCardIds.push(id);
+                },
+
+                isAllPageSelected() {
+                    if (!this.cards.length) return false;
+                    return this.cards.every(c => this.selectedCardIds.includes(c.id));
+                },
+
+                toggleSelectAllPage(checked) {
+                    const pageIds = this.cards.map(c => c.id);
+                    if (checked) {
+                        pageIds.forEach(id => {
+                            if (!this.selectedCardIds.includes(id)) this.selectedCardIds.push(id);
+                        });
+                    } else {
+                        this.selectedCardIds = this.selectedCardIds.filter(id => !pageIds.includes(id));
+                    }
+                },
+
+                getCardDoorInfo(card, doorId) {
+                    if (!card || !Array.isArray(card.door_access)) return null;
+                    return card.door_access.find(x => x.door_id === doorId) || null;
+                },
+
+                getDoorTooltip(info) {
+                    if (!info) return '';
+                    const srcMap = { admin: 'Admin 24/7', manual: 'Manual perorangan', division: 'Aturan divisi', default: 'Bawaan karyawan', restricted: 'Pintu terbatas' };
+                    const srcLabel = srcMap[info.source] || info.source;
+                    if (!info.allowed) {
+                        if (info.blocked_by_schedule_door) {
+                            return `Tidak ada akses — jadwal '${info.access_level}' tidak ditautkan ke ${info.door_name} (${srcLabel})`;
+                        }
+                        return `Tidak ada akses di ${info.door_name} (${srcLabel})`;
+                    }
+                    const warn = info.unscheduled_warning ? ' | ⚠️ Belum ada jam aktif (bebas 24 jam)' : '';
+                    return `${info.access_level} — Sumber: ${srcLabel}${warn}`;
+                },
+
+                getCardCompactDoorsLabel(card) {
+                    if ((card.access_level || '').toLowerCase() === 'admin') return '🔒 Admin (Semua)';
+                    const list = card.door_access || [];
+                    const allowed = list.filter(x => x.allowed).length;
+                    const manual = list.filter(x => x.source === 'manual').length;
+                    return `${allowed}/${list.length} Pintu` + (manual > 0 ? ` (${manual} ✏️)` : '');
+                },
+
+                getCardAllDoorsTooltip(card) {
+                    const list = card.door_access || [];
+                    return list.map(x => `${x.door_name}: ${x.allowed ? (x.access_level || 'OK') : 'Tidak ada akses'}`).join('\n');
                 },
 
                 // ──────────────────────────────────
@@ -1738,7 +2115,7 @@
                 // ──────────────────────────────────
 
                 async openEditModal(card) {
-                    await this.fetchScheduleLevels();
+                    await Promise.all([this.fetchScheduleLevels(), this.fetchDoors()]);
                     this.editData = {
                         id: card.id,
                         uid: card.uid || '',
@@ -1747,8 +2124,24 @@
                         access_level: card.access_level || 'admin',
                         is_active: card.is_active
                     };
+                    this.editDoors = [];
                     this.editCustomLevelMode = false;
                     this.editCustomLevelInput = '';
+
+                    if (this.doors.length > 0) {
+                        try {
+                            const res = await fetch(`/api/cards/${card.id}/doors`, { headers: this.getHeaders() });
+                            if (res.ok) {
+                                const data = await res.json();
+                                this.editDoors = (data.doors || []).map(d => ({
+                                    ...d,
+                                    formValue: d.override_mode === 'deny'
+                                        ? '__DENY__'
+                                        : (d.override_mode === 'level' && d.override_level ? 'LVL:' + d.override_level : '__INHERIT__')
+                                }));
+                            }
+                        } catch (e) { console.error(e); }
+                    }
                     this.editModalOpen = true;
                 },
 
@@ -1781,14 +2174,40 @@
                                 is_active: this.editData.is_active
                             })
                         });
-                        if (res.ok) {
-                            this.editModalOpen = false;
-                            await this.refreshAll();
-                            this.showToast('Data berhasil diperbarui.');
-                        } else {
+                        if (!res.ok) {
                             const err = await res.json();
                             UIAlert.toast(err.detail || 'Gagal update kartu.', 'error', 'Gagal Update');
+                            return;
                         }
+
+                        // Simpan override jadwal per pintu jika non-admin & ada pintu terdaftar
+                        const isAdmin = (this.editData.access_level || '').trim().toLowerCase() === 'admin';
+                        if (!isAdmin && this.editDoors.length > 0) {
+                            const doorsPayload = this.editDoors.map(ed => {
+                                if (ed.formValue === '__DENY__') {
+                                    return { door_id: ed.door_id, mode: 'deny', access_level: null };
+                                }
+                                if (ed.formValue && ed.formValue.startsWith('LVL:')) {
+                                    return { door_id: ed.door_id, mode: 'level', access_level: ed.formValue.slice(4) };
+                                }
+                                return { door_id: ed.door_id, mode: 'inherit', access_level: null };
+                            });
+                            const resDoors = await fetch(`/api/cards/${this.editData.id}/doors`, {
+                                method: 'PUT',
+                                headers: this.getHeaders(),
+                                body: JSON.stringify({ doors: doorsPayload })
+                            });
+                            if (!resDoors.ok) {
+                                const err = await resDoors.json();
+                                UIAlert.toast(err.detail || 'Data karyawan tersimpan, tetapi gagal menyimpan jadwal per pintu.', 'error');
+                                await this.refreshAll();
+                                return;
+                            }
+                        }
+
+                        this.editModalOpen = false;
+                        await this.refreshAll();
+                        this.showToast('Data karyawan & jadwal pintu berhasil diperbarui.');
                     } catch (e) {
                         console.error(e);
                         UIAlert.toast('Tidak dapat terhubung ke server.', 'error', 'Koneksi Gagal');
@@ -1825,40 +2244,132 @@
                     }
                 },
 
-                async openBulkLevelModal() {
-                    await Promise.all([this.fetchDivisions(), this.fetchScheduleLevels()]);
-                    this.bulkData = { division: '', access_level: '' };
+                async openBulkAccessModal(initialTarget = 'division') {
+                    await Promise.all([this.fetchDivisions(), this.fetchScheduleLevels(), this.fetchDoors()]);
+                    await this.fetchDoorValidLevels();
+                    this.bulkPreview = null;
+                    this.legacyBulk = { division: '', access_level: '' };
+                    this.bulkForm = {
+                        target: initialTarget === 'cards' && this.selectedCardIds.length > 0 ? 'cards' : 'division',
+                        divisions: this.filterDivision ? [this.filterDivision] : [],
+                        doors: this.doors.map(d => ({
+                            door_id: d.id,
+                            door_name: d.name,
+                            esp_id: d.esp_id,
+                            formValue: '__UNCHANGED__'
+                        })),
+                        overwrite_manual: false
+                    };
                     this.bulkModalOpen = true;
                 },
 
-                async submitBulkLevel() {
-                    const divLabel = this.bulkData.division === '__NONE__' ? '(Tanpa Divisi)' : this.bulkData.division;
-                    const ok = await UIAlert.confirm({
-                        title: 'Ubah Level Massal?',
-                        message: `Ubah level akses SEMUA data pada divisi "${divLabel}" menjadi "${this.bulkData.access_level}"?`,
-                        type: 'warning',
-                        icon: 'fa-layer-group',
-                        confirmText: 'Ya, Terapkan',
-                        cancelText: 'Batal'
+                toggleBulkDivision(div) {
+                    const idx = this.bulkForm.divisions.indexOf(div);
+                    if (idx >= 0) this.bulkForm.divisions.splice(idx, 1);
+                    else this.bulkForm.divisions.push(div);
+                    this.refreshBulkPreview();
+                },
+
+                buildBulkPayload() {
+                    const doorsPayload = this.bulkForm.doors.map(bd => {
+                        if (bd.formValue === '__DENY__') return { door_id: bd.door_id, mode: 'deny', access_level: null };
+                        if (bd.formValue === '__RESET__') return { door_id: bd.door_id, mode: 'reset', access_level: null };
+                        if (bd.formValue && bd.formValue.startsWith('LVL:')) {
+                            return { door_id: bd.door_id, mode: 'level', access_level: bd.formValue.slice(4) };
+                        }
+                        return { door_id: bd.door_id, mode: 'unchanged', access_level: null };
                     });
-                    if (!ok) return;
+                    return {
+                        target: this.bulkForm.target,
+                        divisions: this.bulkForm.target === 'division' ? this.bulkForm.divisions : [],
+                        card_ids: this.bulkForm.target === 'cards' ? this.selectedCardIds : [],
+                        doors: doorsPayload,
+                        overwrite_manual: this.bulkForm.overwrite_manual
+                    };
+                },
+
+                canSubmitBulk() {
+                    if (this.doors.length === 0) {
+                        return Boolean(this.legacyBulk.division && this.legacyBulk.access_level);
+                    }
+                    const hasDoorChange = this.bulkForm.doors.some(d => d.formValue !== '__UNCHANGED__');
+                    if (!hasDoorChange) return false;
+                    if (this.bulkForm.target === 'division') return this.bulkForm.divisions.length > 0;
+                    return this.selectedCardIds.length > 0;
+                },
+
+                async refreshBulkPreview() {
+                    if (!this.canSubmitBulk() || this.doors.length === 0) {
+                        this.bulkPreview = null;
+                        return;
+                    }
                     try {
-                        const res = await fetch('/api/cards/bulk-level', {
-                            method: 'PUT',
+                        const res = await fetch('/api/access/bulk/preview', {
+                            method: 'POST',
                             headers: this.getHeaders(),
-                            body: JSON.stringify(this.bulkData)
+                            body: JSON.stringify(this.buildBulkPayload())
+                        });
+                        if (res.ok) {
+                            this.bulkPreview = await res.json();
+                        } else {
+                            this.bulkPreview = null;
+                        }
+                    } catch (e) { this.bulkPreview = null; }
+                },
+
+                async submitBulkAccess() {
+                    if (this.doors.length === 0) {
+                        // Fallback legacy bila belum ada pintu ESP32
+                        const divLabel = this.legacyBulk.division === '__NONE__' ? '(Tanpa Divisi)' : this.legacyBulk.division;
+                        const ok = await UIAlert.confirm({
+                            title: 'Ubah Level Massal?',
+                            message: `Ubah level akses SEMUA data pada divisi "${divLabel}" menjadi "${this.legacyBulk.access_level}"?`,
+                            type: 'warning',
+                            icon: 'fa-layer-group',
+                            confirmText: 'Ya, Terapkan',
+                            cancelText: 'Batal'
+                        });
+                        if (!ok) return;
+                        try {
+                            const res = await fetch('/api/cards/bulk-level', {
+                                method: 'PUT',
+                                headers: this.getHeaders(),
+                                body: JSON.stringify(this.legacyBulk)
+                            });
+                            const data = await res.json();
+                            if (res.ok) {
+                                this.bulkModalOpen = false;
+                                await this.refreshAll();
+                                this.showToast(data.message || 'Level akses berhasil diperbarui.');
+                            } else {
+                                UIAlert.toast(data.detail || 'Gagal memperbarui level akses.', 'error');
+                            }
+                        } catch (e) { UIAlert.toast('Tidak dapat terhubung ke server.', 'error'); }
+                        return;
+                    }
+
+                    const payload = this.buildBulkPayload();
+                    this.bulkSubmitting = true;
+                    try {
+                        const res = await fetch('/api/access/bulk', {
+                            method: 'POST',
+                            headers: this.getHeaders(),
+                            body: JSON.stringify(payload)
                         });
                         const data = await res.json();
                         if (res.ok) {
                             this.bulkModalOpen = false;
+                            if (payload.target === 'cards') this.selectedCardIds = [];
                             await this.refreshAll();
-                            this.showToast(data.message || 'Level akses berhasil diperbarui.');
+                            this.showToast(`Jadwal massal diterapkan (${data.affected_non_admin_cards || 0} karyawan target).`);
                         } else {
-                            UIAlert.toast(data.detail || 'Gagal memperbarui level akses.', 'error', 'Gagal');
+                            UIAlert.toast(data.detail || 'Gagal menerapkan jadwal massal.', 'error', 'Gagal');
                         }
                     } catch (e) {
                         console.error(e);
                         UIAlert.toast('Tidak dapat terhubung ke server.', 'error', 'Koneksi Gagal');
+                    } finally {
+                        this.bulkSubmitting = false;
                     }
                 },
 
@@ -1881,6 +2392,7 @@
                     if (this.search && this.search.trim()) params.set('search', this.search.trim());
                     if (this.filterDivision) params.set('division', this.filterDivision);
                     if (this.filterLevel) params.set('access_level', this.filterLevel);
+                    if (this.filterDoorMode) params.set('door_filter', this.filterDoorMode);
                     if (this.filterStatus !== '') params.set('is_active', this.filterStatus);
                     if (this.filterCardStatus && this.filterCardStatus !== 'all') params.set('card_status', this.filterCardStatus);
                     return params.toString();

@@ -9,8 +9,10 @@ from openpyxl.styles import Font, PatternFill
 
 from auth import require_role
 from database import get_db, now_local
+from access_logic import load_access_context, is_admin_level, normalize_key
 from models import (
-    CardCreate, CardUpdate, CardResponse,
+    CardCreate, CardUpdate, CardResponse, CardDoorAccessInfo,
+    CardDoorAccessUpdateRequest,
     CardImportCommitRequest, CardImportResult, BulkLevelUpdate
 )
 
@@ -39,9 +41,30 @@ _ALL_HEADER_HINTS = set(_NAME_KEYWORDS + _DIV_KEYWORDS + _LEVEL_KEYWORDS + [
 #  Helpers
 # ============================================
 
-def _row_to_card_response(row) -> CardResponse:
+def _row_to_card_response(row, ctx=None) -> CardResponse:
     holder = row["card_holder"]
     division = row["division"] if "division" in row.keys() else None
+    door_access_list: list[CardDoorAccessInfo] = []
+    if ctx is not None and ctx.doors:
+        card_dict = dict(row)
+        for d in ctx.doors:
+            ev = ctx.evaluate_card_at_door(card_dict, d)
+            door_access_list.append(
+                CardDoorAccessInfo(
+                    door_id=ev["door_id"],
+                    door_name=ev["door_name"],
+                    esp_id=ev["esp_id"],
+                    allowed=ev["allowed"],
+                    access_level=ev["access_level"],
+                    source=ev["source"],
+                    reason=ev["reason"],
+                    blocked_by_schedule_door=ev["blocked_by_schedule_door"],
+                    unscheduled_warning=ev["unscheduled_warning"],
+                    is_admin_locked=ev["is_admin_locked"],
+                    door_mode=(d.get("access_mode") or "default").strip().lower(),
+                )
+            )
+
     return CardResponse(
         id=row["id"],
         uid=row["uid"],
@@ -51,8 +74,45 @@ def _row_to_card_response(row) -> CardResponse:
         access_level=row["access_level"],
         is_active=bool(row["is_active"]),
         created_at=row["created_at"],
-        updated_at=row["updated_at"]
+        updated_at=row["updated_at"],
+        door_access=door_access_list,
     )
+
+
+def _matches_door_filters(
+    card_resp: CardResponse,
+    door_id: Optional[int],
+    door_filter: Optional[str],
+    door_level: Optional[str]
+) -> bool:
+    """Saring kartu berdasarkan status akses efektif pada pintu tertentu / semua pintu."""
+    df = (door_filter or "").strip().lower()
+    dl = normalize_key(door_level)
+
+    if not df and not dl:
+        return True
+
+    entries = card_resp.door_access
+    if door_id is not None:
+        entries = [e for e in entries if e.door_id == door_id]
+
+    if not entries:
+        return False
+
+    if dl:
+        if not any(e.allowed and normalize_key(e.access_level) == dl for e in entries):
+            return False
+
+    if df == "manual":
+        return any(e.source == "manual" for e in entries)
+    if df == "denied":
+        return any(not e.allowed for e in entries)
+    if df == "allowed":
+        return any(e.allowed for e in entries)
+    if df == "unscheduled":
+        return any(e.unscheduled_warning for e in entries)
+
+    return True
 
 
 def _apply_card_filters(
@@ -233,22 +293,39 @@ async def list_cards(
     access_level: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     card_status: Optional[str] = Query("all", description="all | registered | unassigned"),
+    door_id: Optional[int] = Query(None, description="Opsional: filter pintu tertentu"),
+    door_filter: Optional[str] = Query(None, description="manual | denied | allowed | unscheduled"),
+    door_level: Optional[str] = Query(None, description="Filter nama jadwal efektif di pintu"),
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=1, le=200),
     db: aiosqlite.Connection = Depends(get_db),
     current_user = Depends(require_role(['owner', 'admin', 'viewer']))
 ):
-    """Dapatkan daftar semua kartu dan karyawan terdaftar."""
+    """Dapatkan daftar semua kartu dan karyawan terdaftar beserta akses per pintu."""
     query = "SELECT * FROM cards WHERE 1=1"
     params = []
     query, params = _apply_card_filters(query, params, search, division, access_level, is_active, card_status)
+    query += " ORDER BY CASE WHEN uid IS NULL OR TRIM(uid) = '' THEN 1 ELSE 0 END ASC, updated_at DESC, id DESC"
 
-    query += " ORDER BY CASE WHEN uid IS NULL OR TRIM(uid) = '' THEN 1 ELSE 0 END ASC, updated_at DESC, id DESC LIMIT ? OFFSET ?"
+    ctx = await load_access_context(db)
+    has_door_filter = bool((door_filter or "").strip() or (door_level or "").strip())
+
+    if has_door_filter:
+        cursor = await db.execute(query, params)
+        rows = await cursor.fetchall()
+        matched = []
+        for row in rows:
+            resp = _row_to_card_response(row, ctx)
+            if _matches_door_filters(resp, door_id, door_filter, door_level):
+                matched.append(resp)
+        start = (page - 1) * per_page
+        return matched[start:start + per_page]
+
+    query += " LIMIT ? OFFSET ?"
     params.extend([per_page, (page - 1) * per_page])
-
     cursor = await db.execute(query, params)
     rows = await cursor.fetchall()
-    return [_row_to_card_response(row) for row in rows]
+    return [_row_to_card_response(row, ctx) for row in rows]
 
 
 # ============================================
@@ -262,10 +339,27 @@ async def count_cards(
     access_level: Optional[str] = Query(None),
     is_active: Optional[bool] = Query(None),
     card_status: Optional[str] = Query("all"),
+    door_id: Optional[int] = Query(None),
+    door_filter: Optional[str] = Query(None),
+    door_level: Optional[str] = Query(None),
     db: aiosqlite.Connection = Depends(get_db),
     current_user = Depends(require_role(['owner', 'admin', 'viewer']))
 ):
-    """Dapatkan total jumlah baris sesuai filter."""
+    """Dapatkan total jumlah baris sesuai filter (termasuk filter akses pintu)."""
+    has_door_filter = bool((door_filter or "").strip() or (door_level or "").strip())
+    if has_door_filter:
+        query = "SELECT * FROM cards WHERE 1=1"
+        params = []
+        query, params = _apply_card_filters(query, params, search, division, access_level, is_active, card_status)
+        cursor = await db.execute(query, params)
+        rows = await cursor.fetchall()
+        ctx = await load_access_context(db)
+        total = sum(
+            1 for row in rows
+            if _matches_door_filters(_row_to_card_response(row, ctx), door_id, door_filter, door_level)
+        )
+        return {"total": total}
+
     query = "SELECT COUNT(*) as total FROM cards WHERE 1=1"
     params = []
     query, params = _apply_card_filters(query, params, search, division, access_level, is_active, card_status)
@@ -731,7 +825,8 @@ async def create_card(
 
     cursor = await db.execute("SELECT * FROM cards WHERE id = ?", (new_id,))
     row = await cursor.fetchone()
-    return _row_to_card_response(row)
+    ctx = await load_access_context(db)
+    return _row_to_card_response(row, ctx)
 
 
 # ============================================
@@ -801,11 +896,184 @@ async def update_card(
 
     query = f"UPDATE cards SET {', '.join(updates)} WHERE id = ?"
     await db.execute(query, params)
+
+    # Jika kartu dinaikkan menjadi admin, bersihkan override per pintu agar konsisten (admin selalu 24/7 semua pintu)
+    if card.access_level is not None and is_admin_level(card.access_level):
+        await db.execute("DELETE FROM card_door_access WHERE card_id = ?", (card_id,))
+
     await db.commit()
 
     cursor = await db.execute("SELECT * FROM cards WHERE id = ?", (card_id,))
     row = await cursor.fetchone()
-    return _row_to_card_response(row)
+    ctx = await load_access_context(db)
+    return _row_to_card_response(row, ctx)
+
+
+# ============================================
+#  GET / PUT / DELETE — Akses Per Pintu Karyawan
+# ============================================
+
+@router.get("/{card_id}/doors")
+async def get_card_doors(
+    card_id: int,
+    db: aiosqlite.Connection = Depends(get_db),
+    current_user = Depends(require_role(['owner', 'admin']))
+):
+    """Dapatkan detail akses per pintu untuk 1 karyawan beserta daftar jadwal sah per pintu."""
+    cur = await db.execute("SELECT * FROM cards WHERE id = ?", (card_id,))
+    row = await cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Data kartu/karyawan tidak ditemukan")
+
+    card = dict(row)
+    ctx = await load_access_context(db)
+    is_admin = is_admin_level(card["access_level"])
+    div_key = normalize_key(card.get("division"))
+
+    doors_detail = []
+    for d in ctx.doors:
+        did = d["id"]
+        ev = ctx.evaluate_card_at_door(card, d)
+        ov = ctx.card_overrides.get((card_id, did))
+        dr = ctx.division_rules.get((did, div_key)) if div_key else None
+
+        if ov is not None:
+            override_mode = "level" if ov["allowed"] else "deny"
+            override_level = ov.get("access_level") if ov["allowed"] else None
+        else:
+            override_mode = "inherit"
+            override_level = None
+
+        if dr is not None:
+            inherited_label = (
+                f"Divisi: {dr['access_level']}" if dr["allowed"] else "Divisi: Tidak ada akses"
+            )
+        elif (d.get("access_mode") or "default").lower() == "restricted":
+            inherited_label = "Pintu Terbatas (Tidak ada akses)"
+        else:
+            has_any, rules = ctx.get_door_schedule_rules(card["access_level"], did)
+            if has_any and not rules:
+                inherited_label = f"Bawaan: {card['access_level']} (tidak berlaku di pintu ini)"
+            else:
+                inherited_label = f"Bawaan: {card['access_level']}"
+
+        doors_detail.append({
+            "door_id": did,
+            "door_name": d["name"],
+            "esp_id": d.get("esp_id"),
+            "access_mode": (d.get("access_mode") or "default").strip().lower(),
+            "allowed": ev["allowed"],
+            "effective_level": ev["access_level"],
+            "source": ev["source"],
+            "reason": ev["reason"],
+            "blocked_by_schedule_door": ev["blocked_by_schedule_door"],
+            "unscheduled_warning": ev["unscheduled_warning"],
+            "override_mode": override_mode,
+            "override_level": override_level,
+            "inherited_label": inherited_label,
+            "valid_levels": ctx.get_valid_levels_for_door(did),
+        })
+
+    return {
+        "card_id": card["id"],
+        "employee_name": card["card_holder"],
+        "division": card.get("division"),
+        "access_level": card["access_level"],
+        "is_admin": is_admin,
+        "doors": doors_detail,
+    }
+
+
+@router.put("/{card_id}/doors", response_model=CardResponse)
+async def update_card_doors(
+    card_id: int,
+    req: CardDoorAccessUpdateRequest,
+    db: aiosqlite.Connection = Depends(get_db),
+    current_user = Depends(require_role(['owner', 'admin']))
+):
+    """Simpan override jadwal manual per pintu untuk 1 karyawan (ditolak 400 untuk Admin)."""
+    cur = await db.execute("SELECT * FROM cards WHERE id = ?", (card_id,))
+    row = await cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Data kartu/karyawan tidak ditemukan")
+
+    if is_admin_level(row["access_level"]):
+        raise HTTPException(
+            status_code=400,
+            detail="Kartu Admin wajib memiliki akses 24/7 di semua pintu dan tidak dapat di-override per pintu."
+        )
+
+    ctx = await load_access_context(db)
+    ts = now_local()
+
+    # Validasi semua item terlebih dahulu sebelum menulis ke DB
+    validated_items = []
+    for item in req.doors:
+        if item.door_id not in ctx.doors_by_id:
+            raise HTTPException(status_code=404, detail=f"Pintu ID {item.door_id} tidak ditemukan.")
+        mode = (item.mode or "inherit").strip().lower()
+        if mode not in ("inherit", "level", "deny"):
+            raise HTTPException(status_code=400, detail=f"Mode override tidak valid: {item.mode}")
+        clean_lvl = None
+        if mode == "level":
+            ok, err = ctx.validate_level_for_door(item.access_level, item.door_id)
+            if not ok:
+                raise HTTPException(status_code=400, detail=err)
+            clean_lvl = (item.access_level or "").strip()
+        validated_items.append((item.door_id, mode, clean_lvl))
+
+    for did, mode, clean_lvl in validated_items:
+        if mode == "inherit":
+            await db.execute(
+                "DELETE FROM card_door_access WHERE card_id = ? AND door_id = ?",
+                (card_id, did)
+            )
+        elif mode == "deny":
+            await db.execute(
+                """INSERT INTO card_door_access (card_id, door_id, access_level, allowed, created_at, updated_at)
+                   VALUES (?, ?, NULL, 0, ?, ?)
+                   ON CONFLICT(card_id, door_id) DO UPDATE SET
+                       access_level = NULL, allowed = 0, updated_at = excluded.updated_at""",
+                (card_id, did, ts, ts)
+            )
+        elif mode == "level":
+            await db.execute(
+                """INSERT INTO card_door_access (card_id, door_id, access_level, allowed, created_at, updated_at)
+                   VALUES (?, ?, ?, 1, ?, ?)
+                   ON CONFLICT(card_id, door_id) DO UPDATE SET
+                       access_level = excluded.access_level, allowed = 1, updated_at = excluded.updated_at""",
+                (card_id, did, clean_lvl, ts, ts)
+            )
+
+    await db.commit()
+
+    cur = await db.execute("SELECT * FROM cards WHERE id = ?", (card_id,))
+    updated_row = await cur.fetchone()
+    fresh_ctx = await load_access_context(db)
+    return _row_to_card_response(updated_row, fresh_ctx)
+
+
+@router.delete("/{card_id}/doors/{door_id}", response_model=CardResponse)
+async def reset_card_door_override(
+    card_id: int,
+    door_id: int,
+    db: aiosqlite.Connection = Depends(get_db),
+    current_user = Depends(require_role(['owner', 'admin']))
+):
+    """Hapus override manual 1 pintu untuk 1 karyawan (kembalikan ke jadwal divisi / bawaan)."""
+    cur = await db.execute("SELECT * FROM cards WHERE id = ?", (card_id,))
+    row = await cur.fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Data kartu/karyawan tidak ditemukan")
+
+    await db.execute(
+        "DELETE FROM card_door_access WHERE card_id = ? AND door_id = ?",
+        (card_id, door_id)
+    )
+    await db.commit()
+
+    fresh_ctx = await load_access_context(db)
+    return _row_to_card_response(row, fresh_ctx)
 
 
 # ============================================
@@ -832,7 +1100,8 @@ async def unlink_card_uid(
 
     cursor = await db.execute("SELECT * FROM cards WHERE id = ?", (card_id,))
     row = await cursor.fetchone()
-    return _row_to_card_response(row)
+    ctx = await load_access_context(db)
+    return _row_to_card_response(row, ctx)
 
 
 # ============================================
@@ -845,12 +1114,13 @@ async def delete_card(
     db: aiosqlite.Connection = Depends(get_db),
     current_user = Depends(require_role(['owner', 'admin']))
 ):
-    """Hapus data kartu/karyawan dari sistem."""
+    """Hapus data kartu/karyawan beserta seluruh override pintunya."""
     cursor = await db.execute("SELECT id FROM cards WHERE id = ?", (card_id,))
     existing = await cursor.fetchone()
     if not existing:
         raise HTTPException(status_code=404, detail="Data kartu/karyawan tidak ditemukan")
 
+    await db.execute("DELETE FROM card_door_access WHERE card_id = ?", (card_id,))
     await db.execute("DELETE FROM cards WHERE id = ?", (card_id,))
     await db.commit()
 

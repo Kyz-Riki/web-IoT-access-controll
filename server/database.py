@@ -60,6 +60,7 @@ async def init_db():
                 status TEXT NOT NULL,
                 denied_reason TEXT,
                 door_name TEXT DEFAULT 'Pintu Utama',
+                door_id INTEGER,
                 timestamp DATETIME NOT NULL
             );
 
@@ -71,8 +72,39 @@ async def init_db():
                 time_start TEXT NOT NULL,
                 time_end TEXT NOT NULL,
                 is_active INTEGER NOT NULL DEFAULT 1,
+                door_scope TEXT NOT NULL DEFAULT 'all',
                 created_at DATETIME NOT NULL,
                 updated_at DATETIME NOT NULL
+            );
+
+            -- Relasi jadwal <-> pintu (berlaku jika schedules.door_scope = 'selected')
+            CREATE TABLE IF NOT EXISTS schedule_doors (
+                schedule_id INTEGER NOT NULL,
+                door_id INTEGER NOT NULL,
+                UNIQUE(schedule_id, door_id)
+            );
+
+            -- Aturan akses per divisi per pintu (hasil Edit Jadwal Massal / Matriks)
+            CREATE TABLE IF NOT EXISTS division_door_access (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                door_id INTEGER NOT NULL,
+                division TEXT NOT NULL,
+                access_level TEXT,
+                allowed INTEGER NOT NULL DEFAULT 1,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL
+            );
+
+            -- Override akses manual per karyawan per pintu
+            CREATE TABLE IF NOT EXISTS card_door_access (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                card_id INTEGER NOT NULL,
+                door_id INTEGER NOT NULL,
+                access_level TEXT,
+                allowed INTEGER NOT NULL DEFAULT 1,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                UNIQUE(card_id, door_id)
             );
 
             -- Data pintu & status ESP32
@@ -81,6 +113,7 @@ async def init_db():
                 name TEXT UNIQUE NOT NULL,
                 esp_id TEXT UNIQUE,
                 current_state TEXT NOT NULL DEFAULT 'locked',
+                access_mode TEXT NOT NULL DEFAULT 'default',
                 is_online INTEGER NOT NULL DEFAULT 0,
                 wifi_rssi INTEGER,
                 uptime INTEGER,
@@ -97,6 +130,18 @@ async def init_db():
                 ON cards(uid);
             CREATE INDEX IF NOT EXISTS idx_schedules_access_level
                 ON schedules(access_level);
+            CREATE INDEX IF NOT EXISTS idx_sd_schedule
+                ON schedule_doors(schedule_id);
+            CREATE INDEX IF NOT EXISTS idx_sd_door
+                ON schedule_doors(door_id);
+            CREATE INDEX IF NOT EXISTS idx_dda_door
+                ON division_door_access(door_id);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_dda_door_division_ci
+                ON division_door_access(door_id, LOWER(division));
+            CREATE INDEX IF NOT EXISTS idx_cda_door
+                ON card_door_access(door_id);
+            CREATE INDEX IF NOT EXISTS idx_cda_card
+                ON card_door_access(card_id);
                 
             -- Akun user untuk login dashboard
             CREATE TABLE IF NOT EXISTS users (
@@ -145,9 +190,20 @@ async def init_db():
         else:
             await db.execute("CREATE INDEX IF NOT EXISTS idx_cards_division ON cards(division);")
 
-        # Migrasi kolom division di tabel access_logs jika belum ada
+        # Migrasi kolom tambahan di tabel access_logs jika belum ada
         try:
             await db.execute("ALTER TABLE access_logs ADD COLUMN division TEXT;")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE access_logs ADD COLUMN door_id INTEGER;")
+        except Exception:
+            pass
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_access_logs_door_id ON access_logs(door_id);")
+
+        # Migrasi kolom door_scope di tabel schedules jika belum ada (default 'all' = Semua Pintu)
+        try:
+            await db.execute("ALTER TABLE schedules ADD COLUMN door_scope TEXT NOT NULL DEFAULT 'all';")
         except Exception:
             pass
 
@@ -162,6 +218,10 @@ async def init_db():
             pass
         try:
             await db.execute("ALTER TABLE doors ADD COLUMN mac_address TEXT;")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE doors ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'default';")
         except Exception:
             pass
         await db.commit()
