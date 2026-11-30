@@ -945,16 +945,28 @@ async def get_card_doors(
             override_level = None
 
         if dr is not None:
+            inherited_allowed = bool(dr["allowed"])
+            inherited_level = dr["access_level"] if dr["allowed"] else None
+            if inherited_allowed and inherited_level:
+                has_any_dr, rules_dr = ctx.get_door_schedule_rules(inherited_level, did)
+                if has_any_dr and not rules_dr:
+                    inherited_allowed = False
             inherited_label = (
                 f"Divisi: {dr['access_level']}" if dr["allowed"] else "Divisi: Tidak ada akses"
             )
         elif (d.get("access_mode") or "default").lower() == "restricted":
+            inherited_allowed = False
+            inherited_level = None
             inherited_label = "Pintu Terbatas (Tidak ada akses)"
         else:
             has_any, rules = ctx.get_door_schedule_rules(card["access_level"], did)
             if has_any and not rules:
+                inherited_allowed = False
+                inherited_level = card["access_level"]
                 inherited_label = f"Bawaan: {card['access_level']} (tidak berlaku di pintu ini)"
             else:
+                inherited_allowed = True
+                inherited_level = card["access_level"]
                 inherited_label = f"Bawaan: {card['access_level']}"
 
         doors_detail.append({
@@ -970,6 +982,8 @@ async def get_card_doors(
             "unscheduled_warning": ev["unscheduled_warning"],
             "override_mode": override_mode,
             "override_level": override_level,
+            "inherited_allowed": inherited_allowed,
+            "inherited_level": inherited_level,
             "inherited_label": inherited_label,
             "valid_levels": ctx.get_valid_levels_for_door(did),
         })
