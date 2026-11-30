@@ -993,21 +993,37 @@
                                     </div>
                                 </div>
 
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                                     <div>
                                         <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Divisi <span class="font-normal text-gray-400">(opsional)</span></label>
                                         <input type="text" x-model="editData.division" list="division-datalist" placeholder="Contoh: Engineering, Produksi, HRD..."
                                                class="block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs">
                                     </div>
-                                    <div class="space-y-1">
+
+                                    <!-- Jika sudah ada pintu ESP32: ganti dropdown Level Bawaan jadi toggle Admin 24/7 yang ringkas -->
+                                    <div x-show="doors.length > 0">
+                                        <label class="flex items-center gap-2.5 px-3 py-2 rounded-lg border cursor-pointer transition-colors"
+                                               :class="isEditAdmin() ? 'bg-purple-50 border-purple-300 text-purple-900' : 'bg-gray-50 border-gray-300 text-gray-700 hover:bg-gray-100'">
+                                            <input type="checkbox" :checked="isEditAdmin()" @change="toggleEditAdmin($event.target.checked)"
+                                                   class="h-4 w-4 text-purple-600 border-gray-300 rounded">
+                                            <div class="min-w-0">
+                                                <div class="text-xs font-bold leading-tight">
+                                                    <i class="fas fa-lock mr-1" :class="isEditAdmin() ? 'text-purple-600' : 'text-gray-400'"></i>Admin (24/7 Semua Pintu)
+                                                </div>
+                                            </div>
+                                        </label>
+                                    </div>
+
+                                    <!-- Fallback bila belum ada ESP32 terdaftar sama sekali -->
+                                    <div x-show="doors.length === 0" class="space-y-1">
                                         <div class="flex items-center justify-between">
-                                            <label class="block text-xs font-semibold text-gray-600 uppercase">Level Bawaan</label>
+                                            <label class="block text-xs font-semibold text-gray-600 uppercase">Level Akses</label>
                                             <button type="button" @click="toggleCustomLevel('edit')" class="text-xs text-blue-600 hover:text-blue-800 font-medium">
                                                 <span x-text="editCustomLevelMode ? '← Dropdown' : '+ Ketik Baru'"></span>
                                             </button>
                                         </div>
                                         <div x-show="!editCustomLevelMode">
-                                            <select x-model="editData.access_level" required
+                                            <select x-model="editData.access_level" :required="doors.length === 0"
                                                     class="block w-full border border-gray-300 rounded-lg shadow-sm py-2 px-3 focus:outline-none focus:ring-2 focus:ring-blue-500 text-xs bg-white">
                                                 <option value="admin">admin (Wajib 24/7 Semua Pintu)</option>
                                                 <template x-for="lvl in getSelectableLevels(editData.access_level)" :key="'edit-'+lvl">
@@ -1338,6 +1354,7 @@
                 // === Edit state ===
                 editModalOpen: false,
                 editData: { id: null, uid: '', employee_name: '', division: '', access_level: '', is_active: true },
+                editPrevNonAdminLevel: '',
                 editDoors: [],
                 editCustomLevelMode: false,
                 editCustomLevelInput: '',
@@ -2114,16 +2131,37 @@
                 //  Edit, Unlink & Bulk Flow
                 // ──────────────────────────────────
 
+                isEditAdmin() {
+                    return (this.editData.access_level || '').trim().toLowerCase() === 'admin';
+                },
+
+                toggleEditAdmin(checked) {
+                    if (checked) {
+                        if (!this.isEditAdmin() && this.editData.access_level) {
+                            this.editPrevNonAdminLevel = this.editData.access_level;
+                        }
+                        this.editData.access_level = 'admin';
+                    } else {
+                        const fallback = this.editPrevNonAdminLevel
+                            || this.matchScheduleByDivision(this.editData.division)
+                            || (this.editData.division || '').trim()
+                            || (this.getSelectableLevels()[0] || 'staff');
+                        this.editData.access_level = fallback;
+                    }
+                },
+
                 async openEditModal(card) {
                     await Promise.all([this.fetchScheduleLevels(), this.fetchDoors()]);
+                    const curLvl = (card.access_level || 'staff').trim();
                     this.editData = {
                         id: card.id,
                         uid: card.uid || '',
                         employee_name: card.employee_name || card.card_holder || '',
                         division: card.division || '',
-                        access_level: card.access_level || 'admin',
+                        access_level: curLvl,
                         is_active: card.is_active
                     };
+                    this.editPrevNonAdminLevel = curLvl.toLowerCase() === 'admin' ? '' : curLvl;
                     this.editDoors = [];
                     this.editCustomLevelMode = false;
                     this.editCustomLevelInput = '';
