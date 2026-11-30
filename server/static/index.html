@@ -36,9 +36,11 @@
                 <a href="/" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors bg-blue-50 text-blue-700">
                     <i class="fas fa-home w-5 h-5 text-blue-600 text-center"></i> Dashboard
                 </a>
+                <!-- Dinonaktifkan sementara: tab Pintu & Akses
                 <a href="/doors" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))" style="display: none;">
                     <i class="fas fa-door-open w-5 h-5 text-gray-400 text-center"></i> Pintu &amp; Akses
                 </a>
+                -->
                 <a href="/users" class="flex items-center gap-3 px-3 py-2 rounded-md text-sm font-medium transition-colors text-gray-600 hover:bg-gray-100 hover:text-gray-900" x-show="localStorage.getItem('user_role') === 'owner'" style="display: none;">
                     <i class="fas fa-users w-5 h-5 text-gray-400 text-center"></i> Manajemen Akun
                 </a>
@@ -198,10 +200,12 @@
                                                 class="flex-1 flex justify-center items-center gap-2 px-3 py-2 text-sm font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 hover:text-blue-600 transition-colors shadow-sm">
                                             <i class="fas fa-unlock"></i> Remote Unlock
                                         </button>
+                                        <!-- Dinonaktifkan sementara: shortcut ke /doors
                                         <a href="/doors" x-show="['owner', 'admin'].includes(localStorage.getItem('user_role'))"
                                            class="px-3 py-2 text-sm font-medium bg-blue-50 border border-blue-200 text-blue-700 rounded-lg hover:bg-blue-100 transition-colors" title="Atur Akses Pintu">
                                             <i class="fas fa-sliders-h"></i>
                                         </a>
+                                        -->
                                     </div>
 
                                     <!-- Offline Overlay -->
