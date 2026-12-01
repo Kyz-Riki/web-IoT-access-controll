@@ -169,12 +169,8 @@ async def get_dashboard_stats(
         })
 
     # Status door
-    cursor = await db.execute("SELECT * FROM doors ORDER BY id ASC")
+    cursor = await db.execute("SELECT * FROM doors")
     door_rows = await cursor.fetchall()
-    ctx = await load_access_context(db) if door_rows else None
-    cur_active = await db.execute("SELECT * FROM cards WHERE is_active = 1") if door_rows else None
-    active_cards_list = [dict(r) for r in await cur_active.fetchall()] if cur_active else []
-
     doors_status = []
     for row in door_rows:
         is_online = False
@@ -195,11 +191,6 @@ async def get_dashboard_stats(
                 await db.commit()
 
         effective_state = row["current_state"] if is_online else "locked"
-        door_dict = dict(row)
-        allowed_cnt = (
-            sum(1 for c in active_cards_list if ctx.evaluate_card_at_door(c, door_dict)["allowed"])
-            if ctx else 0
-        )
 
         doors_status.append({
             "id": row["id"],
@@ -207,8 +198,6 @@ async def get_dashboard_stats(
             "esp_id": row["esp_id"],
             "mac_address": row["mac_address"] if "mac_address" in row.keys() else None,
             "current_state": effective_state,
-            "access_mode": (row["access_mode"] if "access_mode" in row.keys() else "default") or "default",
-            "allowed_cards_count": allowed_cnt,
             "is_online": is_online,
             "wifi_rssi": row["wifi_rssi"],
             "uptime": row["uptime"],
@@ -260,10 +249,6 @@ async def serve_logs():
 @app.get("/schedules", tags=["Frontend"])
 async def serve_schedule():
     return FileResponse("static/schedule.html")
-
-@app.get("/doors", tags=["Frontend"])
-async def serve_doors():
-    return FileResponse("static/doors.html")
 
 # ============================================
 #  Run with: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
