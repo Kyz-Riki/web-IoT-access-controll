@@ -1,10 +1,11 @@
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Optional
+from datetime import datetime, timedelta
 import aiosqlite
 from auth import require_role
 
-from database import get_db
-from models import AccessLogResponse
+from database import get_db, WIB
+from models import AccessLogResponse, LogBulkDeleteRequest, LogPurgeRequest
 
 router = APIRouter(prefix="/api/logs", tags=["Logs"])
 
@@ -203,3 +204,154 @@ async def export_logs_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": "attachment; filename=access_logs.csv"}
     )
+
+
+# ============================================
+#  Helper — Bangun Kondisi WHERE untuk Purge
+# ============================================
+
+async def _build_purge_where(
+    db: aiosqlite.Connection,
+    req: LogPurgeRequest
+) -> tuple[str, list, Optional[str]]:
+    """Bangun klausa WHERE dan parameter untuk preview/eksekusi bersihkan log."""
+    mode = (req.mode or "").strip().lower()
+    if mode not in ("filtered", "older_than_days", "all"):
+        raise HTTPException(status_code=400, detail="Mode harus 'filtered', 'older_than_days', atau 'all'.")
+
+    if mode == "filtered":
+        has_any_filter = any([
+            (req.search or "").strip(),
+            (req.status or "").strip(),
+            (req.date_from or "").strip(),
+            (req.date_to or "").strip(),
+            req.door_id is not None,
+            (req.door_name or "").strip(),
+        ])
+        if not has_any_filter:
+            raise HTTPException(
+                status_code=400,
+                detail="Pasang minimal 1 filter (pencarian, pintu, status, atau tanggal) untuk mode Sesuai Filter. Gunakan mode Hapus Semua jika ingin menghapus seluruh log."
+            )
+        where_sql, params = await _apply_log_filters(
+            db,
+            "WHERE 1=1",
+            [],
+            (req.search or "").strip() or None,
+            (req.status or "").strip() or None,
+            (req.date_from or "").strip() or None,
+            (req.date_to or "").strip() or None,
+            req.door_id,
+            (req.door_name or "").strip() or None,
+        )
+        return where_sql, params, None
+
+    if mode == "older_than_days":
+        days = req.older_than_days
+        if days is None or days < 1 or days > 3650:
+            raise HTTPException(status_code=400, detail="Jumlah hari harus antara 1 sampai 3650.")
+        cutoff = (datetime.now(WIB) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+        return "WHERE timestamp < ?", [cutoff], cutoff
+
+    # mode == "all"
+    return "WHERE 1=1", [], None
+
+
+# ============================================
+#  POST — Hapus Log Terpilih (Checkbox)
+# ============================================
+
+@router.post("/delete-bulk")
+async def delete_logs_bulk(
+    req: LogBulkDeleteRequest,
+    db: aiosqlite.Connection = Depends(get_db),
+    current_user = Depends(require_role(['owner', 'admin']))
+):
+    """Hapus beberapa baris log akses berdasarkan daftar ID (khusus owner & admin)."""
+    unique_ids = sorted({int(i) for i in (req.ids or [])})
+    if not unique_ids:
+        raise HTTPException(status_code=400, detail="Pilih minimal 1 log untuk dihapus.")
+
+    placeholders = ",".join("?" for _ in unique_ids)
+    cur = await db.execute(f"DELETE FROM access_logs WHERE id IN ({placeholders})", unique_ids)
+    deleted = cur.rowcount or 0
+    await db.commit()
+
+    print(f"[Logs] 🗑️ User '{current_user['username']}' ({current_user['role']}) menghapus {deleted} log terpilih")
+    return {"message": f"{deleted} log akses berhasil dihapus.", "deleted": deleted}
+
+
+# ============================================
+#  POST — Preview Jumlah Log yang Akan Dibersihkan
+# ============================================
+
+@router.post("/purge/preview")
+async def preview_purge_logs(
+    req: LogPurgeRequest,
+    db: aiosqlite.Connection = Depends(get_db),
+    current_user = Depends(require_role(['owner', 'admin']))
+):
+    """Hitung jumlah baris log yang akan terhapus sebelum eksekusi Bersihkan Log."""
+    where_sql, params, cutoff = await _build_purge_where(db, req)
+    cur = await db.execute(f"SELECT COUNT(*) as total FROM access_logs {where_sql}", params)
+    row = await cur.fetchone()
+    return {
+        "mode": req.mode.strip().lower(),
+        "count": row["total"] or 0,
+        "cutoff": cutoff,
+    }
+
+
+# ============================================
+#  POST — Eksekusi Bersihkan Log (Filter / Umur / Semua)
+# ============================================
+
+@router.post("/purge")
+async def purge_logs(
+    req: LogPurgeRequest,
+    db: aiosqlite.Connection = Depends(get_db),
+    current_user = Depends(require_role(['owner', 'admin']))
+):
+    """Hapus massal log akses berdasarkan filter, umur hari, atau semua log (khusus owner & admin)."""
+    mode = (req.mode or "").strip().lower()
+    if mode == "all":
+        if (req.confirm_text or "").strip().upper() != "HAPUS":
+            raise HTTPException(
+                status_code=400,
+                detail="Ketik 'HAPUS' pada kolom konfirmasi untuk menghapus semua log akses."
+            )
+
+    where_sql, params, cutoff = await _build_purge_where(db, req)
+    cur = await db.execute(f"DELETE FROM access_logs {where_sql}", params)
+    deleted = cur.rowcount or 0
+    await db.commit()
+
+    print(f"[Logs] 🗑️ User '{current_user['username']}' ({current_user['role']}) membersihkan {deleted} log (mode={mode})")
+    return {
+        "message": f"{deleted} log akses berhasil dibersihkan.",
+        "mode": mode,
+        "deleted": deleted,
+        "cutoff": cutoff,
+    }
+
+
+# ============================================
+#  DELETE — Hapus 1 Baris Log Akses
+# ============================================
+
+@router.delete("/{log_id}")
+async def delete_single_log(
+    log_id: int,
+    db: aiosqlite.Connection = Depends(get_db),
+    current_user = Depends(require_role(['owner', 'admin']))
+):
+    """Hapus 1 baris log akses (khusus owner & admin)."""
+    cur = await db.execute("SELECT id FROM access_logs WHERE id = ?", (log_id,))
+    if not await cur.fetchone():
+        raise HTTPException(status_code=404, detail="Log akses tidak ditemukan.")
+
+    await db.execute("DELETE FROM access_logs WHERE id = ?", (log_id,))
+    await db.commit()
+
+    print(f"[Logs] 🗑️ User '{current_user['username']}' ({current_user['role']}) menghapus log #{log_id}")
+    return {"message": "Log akses berhasil dihapus.", "id": log_id}

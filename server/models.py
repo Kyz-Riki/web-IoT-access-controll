@@ -169,6 +169,20 @@ class AccessLogResponse(BaseModel):
     door_id: Optional[int] = None
     timestamp: str
 
+class LogBulkDeleteRequest(BaseModel):
+    ids: list[int] = Field(..., description="Daftar ID log yang akan dihapus")
+
+class LogPurgeRequest(BaseModel):
+    mode: str = Field(..., description="'filtered' | 'older_than_days' | 'all'")
+    search: Optional[str] = None
+    status: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    door_id: Optional[int] = None
+    door_name: Optional[str] = None
+    older_than_days: Optional[int] = None
+    confirm_text: Optional[str] = None
+
 # ============================================
 #  Door Models
 # ============================================

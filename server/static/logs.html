@@ -11,6 +11,11 @@
     <link rel="stylesheet" href="/static/css/all.min.css">
     <style>
         body { font-family: 'Open Sans', sans-serif; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(8px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .animate-fadeIn { animation: fadeIn 0.25s ease-out; }
         button:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 
@@ -59,23 +64,29 @@
                     <i class="fas fa-sign-out-alt"></i> Logout
                 </button>
             </div>
-
         </aside>
 
         <!-- Main Content Area -->
         <main class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5 lg:p-6">
             <div class="mx-auto max-w-7xl space-y-5">
-                
+
                 <!-- Header -->
                 <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                     <div>
                         <h1 class="text-2xl font-bold tracking-tight text-gray-900">Riwayat Akses</h1>
                         <p class="text-gray-500 text-sm">Catatan aktivitas setiap kali kartu RFID di-tap di reader.</p>
                     </div>
-                    <button @click="exportCSV()" class="flex-shrink-0 px-4 py-2 flex items-center gap-2 text-sm font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 hover:text-green-600 transition-colors shadow-sm">
-                        <i class="fas fa-file-csv"></i>
-                        <span>Export CSV</span>
-                    </button>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button @click="exportCSV()" class="flex-shrink-0 px-4 py-2 flex items-center gap-2 text-sm font-medium bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 hover:text-green-600 transition-colors shadow-sm">
+                            <i class="fas fa-file-csv"></i>
+                            <span>Export CSV</span>
+                        </button>
+                        <button x-show="canDeleteLogs()" style="display: none;" @click="openPurgeModal()"
+                                class="flex-shrink-0 px-4 py-2 flex items-center gap-2 text-sm font-medium bg-red-50 border border-red-200 text-red-700 rounded-lg hover:bg-red-100 transition-colors shadow-sm">
+                            <i class="fas fa-broom"></i>
+                            <span>Bersihkan Log</span>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Filters -->
@@ -84,13 +95,13 @@
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Pencarian</label>
                         <div class="relative">
                             <i class="fas fa-search absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 text-xs"></i>
-                            <input type="text" x-model="search" @input.debounce.500ms="page = 1; fetchLogs()" placeholder="Cari nama / divisi / UID..." class="pl-8 pr-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full">
+                            <input type="text" x-model="search" @input.debounce.500ms="onFilterChange()" placeholder="Cari nama / divisi / UID..." class="pl-8 pr-3 py-1.5 border border-gray-300 rounded-lg text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full">
                         </div>
                     </div>
-                    
+
                     <div class="w-full sm:w-auto" x-show="doors.length > 0">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Pintu</label>
-                        <select x-model="filterDoorId" @change="page = 1; fetchLogs()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto bg-white">
+                        <select x-model="filterDoorId" @change="onFilterChange()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto bg-white">
                             <option value="">Semua Pintu</option>
                             <template x-for="d in doors" :key="'ldoor-' + d.id">
                                 <option :value="d.id" x-text="d.name"></option>
@@ -100,7 +111,7 @@
 
                     <div class="w-full sm:w-auto">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Status</label>
-                        <select x-model="filterStatus" @change="page = 1; fetchLogs()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto bg-white">
+                        <select x-model="filterStatus" @change="onFilterChange()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto bg-white">
                             <option value="">Semua Status</option>
                             <option value="granted">Granted (Berhasil)</option>
                             <option value="denied">Denied (Ditolak)</option>
@@ -109,42 +120,58 @@
 
                     <div class="w-full sm:w-auto">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Dari Tanggal</label>
-                        <input type="date" x-model="dateFrom" @change="page = 1; fetchLogs()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto text-gray-600">
+                        <input type="date" x-model="dateFrom" @change="onFilterChange()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto text-gray-600">
                     </div>
 
                     <div class="w-full sm:w-auto">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Sampai Tanggal</label>
-                        <input type="date" x-model="dateTo" @change="page = 1; fetchLogs()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto text-gray-600">
+                        <input type="date" x-model="dateTo" @change="onFilterChange()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto text-gray-600">
                     </div>
                 </div>
 
                 <!-- Table (Fixed Layout — Tanpa Scroll Horizontal) -->
                 <div class="bg-white rounded-xl border border-gray-200 shadow-sm overflow-hidden">
-                    <div class="px-4 py-3 border-b border-gray-200 bg-gray-50 flex justify-between items-center">
-                        <span class="text-xs font-medium text-gray-700">Menampilkan <span x-text="logs.length" class="text-gray-900 font-bold"></span> dari <span x-text="totalData" class="text-gray-900 font-bold"></span> data riwayat</span>
+                    <div class="px-4 py-3 border-b border-gray-200 bg-gray-50 flex flex-wrap justify-between items-center gap-2">
+                        <span class="inline-flex items-center px-2.5 py-1 rounded-md bg-white border border-gray-200 text-xs font-semibold text-gray-500 shadow-sm" style="font-variant-numeric: tabular-nums;">
+                            <span class="text-gray-900 font-bold" x-text="getShownEnd()"></span>
+                            <span class="mx-1 text-gray-400">/</span>
+                            <span x-text="totalData"></span>
+                        </span>
+                        <div x-show="canDeleteLogs() && selectedLogIds.length > 0" style="display: none;" class="flex items-center gap-2">
+                            <button type="button" @click="selectedLogIds = []" class="text-xs text-gray-500 hover:text-gray-800 underline">
+                                Batal pilih
+                            </button>
+                            <button type="button" @click="deleteSelectedLogs()"
+                                    class="px-3 py-1.5 text-xs font-semibold bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors shadow-sm flex items-center gap-1.5">
+                                <i class="fas fa-trash-alt"></i>
+                                <span>Hapus Terpilih (<span x-text="selectedLogIds.length"></span>)</span>
+                            </button>
+                        </div>
                     </div>
+
                     <table class="w-full table-fixed divide-y divide-gray-200">
-                        <colgroup>
-                            <col style="width: 17%;">
-                            <col style="width: 12%;">
-                            <col style="width: 27%;">
-                            <col style="width: 17%;">
-                            <col style="width: 13%;">
-                            <col style="width: 14%;">
-                        </colgroup>
                         <thead class="bg-white">
                             <tr>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Waktu</th>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">UID</th>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Nama Karyawan &amp; Divisi</th>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Level Akses</th>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Pintu</th>
-                                <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Status</th>
+                                <th x-show="canDeleteLogs()" style="display: none; width: 4%;" class="px-2 py-2.5 text-center border-b border-gray-200">
+                                    <input type="checkbox" :checked="isAllPageSelected()" @change="toggleSelectAllPage($event.target.checked)"
+                                           class="rounded text-blue-600" title="Pilih semua di halaman ini">
+                                </th>
+                                <th :style="canDeleteLogs() ? 'width: 15%;' : 'width: 17%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Waktu</th>
+                                <th :style="canDeleteLogs() ? 'width: 11%;' : 'width: 12%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">UID</th>
+                                <th :style="canDeleteLogs() ? 'width: 24%;' : 'width: 27%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Nama Karyawan &amp; Divisi</th>
+                                <th :style="canDeleteLogs() ? 'width: 15%;' : 'width: 17%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Level Akses</th>
+                                <th :style="canDeleteLogs() ? 'width: 12%;' : 'width: 13%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Pintu</th>
+                                <th :style="canDeleteLogs() ? 'width: 13%;' : 'width: 14%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Status</th>
+                                <th x-show="canDeleteLogs()" style="display: none; width: 6%;" class="px-2 py-2.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="bg-white divide-y divide-gray-100">
                             <template x-for="log in logs" :key="log.id">
-                                <tr class="hover:bg-gray-50 transition-colors">
+                                <tr class="hover:bg-gray-50 transition-colors" :class="selectedLogIds.includes(log.id) ? 'bg-red-50' : ''">
+                                    <td x-show="canDeleteLogs()" style="display: none;" class="px-2 py-2.5 text-center">
+                                        <input type="checkbox" :checked="selectedLogIds.includes(log.id)" @change="toggleLogSelection(log.id)"
+                                               class="rounded text-blue-600">
+                                    </td>
                                     <td class="px-3 py-2.5 text-xs text-gray-600">
                                         <div class="truncate" :title="formatDateTime(log.timestamp)" x-text="formatDateTime(log.timestamp)"></div>
                                     </td>
@@ -171,27 +198,177 @@
                                         </span>
                                         <div x-show="log.status === 'denied'" class="text-xs text-red-500 mt-1 italic truncate" :title="formatReason(log.denied_reason)" x-text="formatReason(log.denied_reason)"></div>
                                     </td>
+                                    <td x-show="canDeleteLogs()" style="display: none;" class="px-2 py-2.5 text-center">
+                                        <button type="button" @click="deleteSingleLog(log)"
+                                                class="p-1.5 rounded text-red-600 bg-red-50 hover:bg-red-100 transition-colors text-xs"
+                                                title="Hapus log ini">
+                                            <i class="fas fa-trash-alt"></i>
+                                        </button>
+                                    </td>
                                 </tr>
                             </template>
                             <tr x-show="logs.length === 0">
-                                <td colspan="6" class="px-6 py-10 text-center text-gray-500 text-sm">
+                                <td :colspan="canDeleteLogs() ? 8 : 6" class="px-6 py-10 text-center text-gray-500 text-sm">
                                     <i class="fas fa-search text-4xl mb-3 text-gray-300 block"></i>
                                     Tidak ada data log yang sesuai dengan filter.
                                 </td>
                             </tr>
                         </tbody>
                     </table>
-                    
+
                     <!-- Pagination -->
-                    <div class="bg-gray-50 px-4 py-3 border-t border-gray-200 flex items-center justify-between">
-                        <button @click="page > 1 && (page--, fetchLogs())" :disabled="page === 1" class="px-3 py-1.5 border border-gray-300 rounded-md text-xs font-medium bg-white text-gray-700 hover:bg-gray-50 shadow-sm transition">Sebelumnya</button>
-                        <span class="text-xs text-gray-600 font-medium">Halaman <span x-text="page"></span></span>
-                        <button @click="logs.length === perPage && (page++, fetchLogs())" :disabled="logs.length < perPage" class="px-3 py-1.5 border border-gray-300 rounded-md text-xs font-medium bg-white text-gray-700 hover:bg-gray-50 shadow-sm transition">Selanjutnya</button>
+                    <div class="bg-gray-50 px-4 py-3 border-t border-gray-200 flex items-center justify-between gap-2">
+                        <button @click="page > 1 && (page--, selectedLogIds = [], fetchLogs())" :disabled="page === 1"
+                                class="px-3 py-1.5 border border-gray-300 rounded-md text-xs font-medium bg-white text-gray-700 hover:bg-gray-50 shadow-sm transition inline-flex items-center gap-1.5">
+                            <i class="fas fa-chevron-left text-xs text-gray-400"></i>
+                            <span>Sebelumnya</span>
+                        </button>
+                        <div class="flex items-center gap-2 text-xs" style="font-variant-numeric: tabular-nums;">
+                            <span class="inline-flex items-center px-2.5 py-1 rounded-md bg-white border border-gray-200 font-semibold text-gray-500 shadow-sm">
+                                <span class="text-gray-900 font-bold" x-text="getShownEnd()"></span>
+                                <span class="mx-1 text-gray-400">/</span>
+                                <span x-text="totalData"></span>
+                            </span>
+                            <span class="text-gray-300">&bull;</span>
+                            <span class="text-gray-500 font-medium">
+                                Hal. <span class="text-gray-900 font-bold" x-text="page"></span> / <span x-text="getTotalPages()"></span>
+                            </span>
+                        </div>
+                        <button @click="hasNextPage() && (page++, selectedLogIds = [], fetchLogs())" :disabled="!hasNextPage()"
+                                class="px-3 py-1.5 border border-gray-300 rounded-md text-xs font-medium bg-white text-gray-700 hover:bg-gray-50 shadow-sm transition inline-flex items-center gap-1.5">
+                            <span>Selanjutnya</span>
+                            <i class="fas fa-chevron-right text-xs text-gray-400"></i>
+                        </button>
                     </div>
                 </div>
 
             </div>
         </main>
+
+        <!-- ======================================================= -->
+        <!--  MODAL: Bersihkan Log (Khusus Superadmin & Admin)       -->
+        <!-- ======================================================= -->
+        <div x-show="purgeModalOpen" style="display: none;" class="fixed inset-0 z-50 overflow-y-auto" role="dialog" aria-modal="true">
+            <div class="flex items-center justify-center min-h-screen px-4 py-6">
+                <div @click="purgeModalOpen = false" class="fixed inset-0 bg-gray-900 bg-opacity-50"></div>
+
+                <div class="inline-block bg-white rounded-xl text-left overflow-hidden shadow-xl transform sm:max-w-lg w-full relative z-10 border border-gray-200 animate-fadeIn">
+                    <form @submit.prevent="submitPurgeLogs()">
+                        <div class="px-6 pt-5 pb-4 space-y-4 overflow-y-auto" style="max-height: 80vh;">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-9 h-9 rounded-lg bg-red-100 text-red-600 flex items-center justify-center flex-shrink-0">
+                                        <i class="fas fa-broom"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="text-lg font-bold text-gray-900">Bersihkan Log Akses</h3>
+                                        <p class="text-xs text-gray-500">Data yang dihapus bersifat permanen. Disarankan Export CSV terlebih dahulu.</p>
+                                    </div>
+                                </div>
+                                <button type="button" @click="purgeModalOpen = false" class="text-gray-400 hover:text-gray-600 p-1">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+
+                            <!-- Pilihan Mode -->
+                            <div class="space-y-2">
+                                <!-- Mode 1: Lebih Lama dari X Hari -->
+                                <label class="flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors"
+                                       :class="purgeForm.mode === 'older_than_days' ? 'bg-blue-50 border-blue-300' : 'bg-white border-gray-200 hover:bg-gray-50'">
+                                    <input type="radio" name="purge_mode" value="older_than_days" x-model="purgeForm.mode" @change="refreshPurgePreview()" class="mt-0.5 text-blue-600">
+                                    <div class="flex-1 space-y-2">
+                                        <div>
+                                            <div class="text-xs font-bold text-gray-900">Hapus log lebih lama dari X hari</div>
+                                            <div class="text-xs text-gray-500">Cocok untuk perawatan rutin agar database tetap ringan.</div>
+                                        </div>
+                                        <div x-show="purgeForm.mode === 'older_than_days'" class="space-y-2 pt-1">
+                                            <div class="flex flex-wrap gap-1.5">
+                                                <template x-for="d in [7, 30, 90, 180]" :key="'pd-' + d">
+                                                    <button type="button" @click="purgeForm.older_than_days = d; refreshPurgePreview()"
+                                                            class="px-2.5 py-1 rounded text-xs font-semibold border transition-colors"
+                                                            :class="Number(purgeForm.older_than_days) === d ? 'bg-blue-600 text-white border-blue-600' : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-100'"
+                                                            x-text="'> ' + d + ' hari'"></button>
+                                                </template>
+                                            </div>
+                                            <div class="flex items-center gap-2">
+                                                <span class="text-xs text-gray-600">Custom:</span>
+                                                <input type="number" min="1" max="3650" x-model.number="purgeForm.older_than_days" @input.debounce.300ms="refreshPurgePreview()"
+                                                       class="w-24 border border-gray-300 rounded-lg px-2.5 py-1 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                                <span class="text-xs text-gray-500">hari terakhir dipertahankan</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </label>
+
+                                <!-- Mode 2: Sesuai Filter Aktif -->
+                                <label class="flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors"
+                                       :class="purgeForm.mode === 'filtered' ? 'bg-blue-50 border-blue-300' : 'bg-white border-gray-200 hover:bg-gray-50'">
+                                    <input type="radio" name="purge_mode" value="filtered" x-model="purgeForm.mode" @change="refreshPurgePreview()" class="mt-0.5 text-blue-600">
+                                    <div class="flex-1">
+                                        <div class="text-xs font-bold text-gray-900">Hapus sesuai filter aktif saat ini</div>
+                                        <div class="text-xs text-gray-500 mt-0.5" x-text="describeActiveFilters()"></div>
+                                    </div>
+                                </label>
+
+                                <!-- Mode 3: Hapus Semua Log -->
+                                <label class="flex items-start gap-2.5 p-3 rounded-lg border cursor-pointer transition-colors"
+                                       :class="purgeForm.mode === 'all' ? 'bg-red-50 border-red-300' : 'bg-white border-gray-200 hover:bg-gray-50'">
+                                    <input type="radio" name="purge_mode" value="all" x-model="purgeForm.mode" @change="purgeForm.confirm_text = ''; refreshPurgePreview()" class="mt-0.5 text-red-600">
+                                    <div class="flex-1 space-y-2">
+                                        <div>
+                                            <div class="text-xs font-bold text-red-700">Hapus SEMUA log akses</div>
+                                            <div class="text-xs text-gray-500">Mengosongkan seluruh tabel riwayat log dari awal hingga hari ini.</div>
+                                        </div>
+                                        <div x-show="purgeForm.mode === 'all'" class="pt-1">
+                                            <label class="block text-xs font-semibold text-red-800 mb-1">Ketik <span class="font-mono bg-red-100 px-1.5 py-0.5 rounded">HAPUS</span> untuk konfirmasi:</label>
+                                            <input type="text" x-model="purgeForm.confirm_text" placeholder="Ketik HAPUS"
+                                                   class="w-full border border-red-300 rounded-lg px-3 py-1.5 text-xs font-mono uppercase bg-white focus:outline-none focus:ring-2 focus:ring-red-500">
+                                        </div>
+                                    </div>
+                                </label>
+                            </div>
+
+                            <!-- Preview Banner -->
+                            <div class="p-3 rounded-lg border text-xs flex items-center justify-between gap-2"
+                                 :class="purgePreviewError ? 'bg-yellow-50 border-yellow-200 text-yellow-800' : (purgePreviewCount > 0 ? 'bg-red-50 border-red-200 text-red-800' : 'bg-gray-50 border-gray-200 text-gray-600')">
+                                <div>
+                                    <template x-if="purgePreviewLoading">
+                                        <span><i class="fas fa-spinner fa-spin mr-1"></i>Menghitung jumlah log...</span>
+                                    </template>
+                                    <template x-if="!purgePreviewLoading && purgePreviewError">
+                                        <span><i class="fas fa-exclamation-triangle mr-1"></i><span x-text="purgePreviewError"></span></span>
+                                    </template>
+                                    <template x-if="!purgePreviewLoading && !purgePreviewError">
+                                        <span>
+                                            <i class="fas fa-info-circle mr-1"></i>
+                                            Akan menghapus <strong class="text-sm" x-text="purgePreviewCount"></strong> baris log akses secara permanen.
+                                            <span x-show="purgePreviewCutoff" class="block text-gray-500 mt-0.5" x-text="'Batas waktu: sebelum ' + purgePreviewCutoff + ' WIB'"></span>
+                                        </span>
+                                    </template>
+                                </div>
+                                <button type="button" @click="exportCSV()"
+                                        class="flex-shrink-0 px-2.5 py-1.5 bg-white border border-gray-300 text-gray-700 hover:text-green-700 hover:border-green-300 rounded-lg text-xs font-medium shadow-sm">
+                                    <i class="fas fa-download mr-1"></i>Export CSV Dulu
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="bg-gray-50 px-6 py-3.5 border-t border-gray-200 flex flex-row-reverse gap-2">
+                            <button type="submit" :disabled="purgeSubmitting || !canSubmitPurge()"
+                                    class="px-4 py-2 bg-red-600 text-white text-sm font-medium rounded-lg hover:bg-red-700 transition flex items-center gap-1.5">
+                                <i class="fas" :class="purgeSubmitting ? 'fa-spinner fa-spin' : 'fa-trash-alt'"></i>
+                                <span>Hapus Log (<span x-text="purgePreviewCount"></span>)</span>
+                            </button>
+                            <button type="button" @click="purgeModalOpen = false"
+                                    class="px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition">
+                                Batal
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+
     </div>
 
     <script>
@@ -208,6 +385,22 @@
                 perPage: 25,
                 totalData: 0,
 
+                // Seleksi checkbox (khusus owner & admin)
+                selectedLogIds: [],
+
+                // Modal Bersihkan Log
+                purgeModalOpen: false,
+                purgeForm: { mode: 'older_than_days', older_than_days: 30, confirm_text: '' },
+                purgePreviewCount: 0,
+                purgePreviewCutoff: null,
+                purgePreviewLoading: false,
+                purgePreviewError: '',
+                purgeSubmitting: false,
+
+                canDeleteLogs() {
+                    return ['owner', 'admin'].includes(localStorage.getItem('user_role'));
+                },
+
                 getHeaders() {
                     return {
                         'Content-Type': 'application/json',
@@ -217,7 +410,7 @@
 
                 async init() {
                     await this.fetchDoors();
-                    this.fetchLogs();
+                    await this.fetchLogs();
                 },
 
                 async fetchDoors() {
@@ -225,6 +418,12 @@
                         const res = await fetch('/api/doors', { headers: this.getHeaders() });
                         if (res.ok) this.doors = await res.json();
                     } catch (e) { console.error(e); }
+                },
+
+                onFilterChange() {
+                    this.page = 1;
+                    this.selectedLogIds = [];
+                    this.fetchLogs();
                 },
 
                 buildQueryStr() {
@@ -237,21 +436,280 @@
                     return q;
                 },
 
+                getShownEnd() {
+                    if (!this.logs.length) return 0;
+                    const end = (this.page - 1) * this.perPage + this.logs.length;
+                    return this.totalData > 0 ? Math.min(end, this.totalData) : end;
+                },
+
+                getTotalPages() {
+                    return Math.max(1, Math.ceil((this.totalData || 0) / this.perPage));
+                },
+
+                hasNextPage() {
+                    return this.page < this.getTotalPages();
+                },
+
                 async fetchLogs() {
                     try {
                         const res = await fetch(`/api/logs${this.buildQueryStr()}`, { headers: this.getHeaders() });
-                        this.logs = await res.json();
-                        this.fetchCount();
+                        if (res.ok) {
+                            this.logs = await res.json();
+                            if (this.logs.length === 0 && this.page > 1) {
+                                this.page--;
+                                return this.fetchLogs();
+                            }
+                        }
+                        await this.fetchCount();
                     } catch (e) { console.error(e); }
                 },
 
                 async fetchCount() {
                     try {
                         const res = await fetch(`/api/logs/count${this.buildQueryStr()}`, { headers: this.getHeaders() });
-                        const data = await res.json();
-                        this.totalData = data.total;
+                        if (res.ok) {
+                            const data = await res.json();
+                            this.totalData = data.total;
+                        }
                     } catch (e) { console.error(e); }
                 },
+
+                // ──────────────────────────────────
+                //  Seleksi & Hapus Log (owner/admin)
+                // ──────────────────────────────────
+
+                toggleLogSelection(id) {
+                    const idx = this.selectedLogIds.indexOf(id);
+                    if (idx >= 0) this.selectedLogIds.splice(idx, 1);
+                    else this.selectedLogIds.push(id);
+                },
+
+                isAllPageSelected() {
+                    if (!this.logs.length) return false;
+                    return this.logs.every(l => this.selectedLogIds.includes(l.id));
+                },
+
+                toggleSelectAllPage(checked) {
+                    const pageIds = this.logs.map(l => l.id);
+                    if (checked) {
+                        pageIds.forEach(id => {
+                            if (!this.selectedLogIds.includes(id)) this.selectedLogIds.push(id);
+                        });
+                    } else {
+                        this.selectedLogIds = this.selectedLogIds.filter(id => !pageIds.includes(id));
+                    }
+                },
+
+                async deleteSingleLog(log) {
+                    const holder = log.employee_name || log.card_holder || log.uid;
+                    const ok = await UIAlert.confirm({
+                        title: 'Hapus Log Akses?',
+                        message: `Hapus permanen riwayat tap milik "${holder}" pada ${this.formatDateTime(log.timestamp)}?`,
+                        type: 'warning',
+                        icon: 'fa-trash-alt',
+                        confirmText: 'Ya, Hapus',
+                        cancelText: 'Batal',
+                        danger: true
+                    });
+                    if (!ok) return;
+
+                    try {
+                        const res = await fetch(`/api/logs/${log.id}`, {
+                            method: 'DELETE',
+                            headers: this.getHeaders()
+                        });
+                        if (res.ok) {
+                            this.selectedLogIds = this.selectedLogIds.filter(i => i !== log.id);
+                            await this.fetchLogs();
+                            UIAlert.toast('Log akses berhasil dihapus.', 'success');
+                        } else {
+                            const err = await res.json();
+                            UIAlert.toast(err.detail || 'Gagal menghapus log.', 'error', 'Gagal Menghapus');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        UIAlert.toast('Tidak dapat terhubung ke server.', 'error');
+                    }
+                },
+
+                async deleteSelectedLogs() {
+                    if (!this.selectedLogIds.length) return;
+                    const count = this.selectedLogIds.length;
+                    const ok = await UIAlert.confirm({
+                        title: `Hapus ${count} Log Terpilih?`,
+                        message: `Yakin ingin menghapus permanen ${count} baris log akses yang dicentang?\n\nTindakan ini tidak dapat dibatalkan.`,
+                        type: 'warning',
+                        icon: 'fa-trash-alt',
+                        confirmText: `Ya, Hapus (${count})`,
+                        cancelText: 'Batal',
+                        danger: true
+                    });
+                    if (!ok) return;
+
+                    try {
+                        const res = await fetch('/api/logs/delete-bulk', {
+                            method: 'POST',
+                            headers: this.getHeaders(),
+                            body: JSON.stringify({ ids: this.selectedLogIds })
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            this.selectedLogIds = [];
+                            await this.fetchLogs();
+                            UIAlert.toast(data.message || `${count} log berhasil dihapus.`, 'success');
+                        } else {
+                            UIAlert.toast(data.detail || 'Gagal menghapus log terpilih.', 'error', 'Gagal Menghapus');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        UIAlert.toast('Tidak dapat terhubung ke server.', 'error');
+                    }
+                },
+
+                // ──────────────────────────────────
+                //  Modal Bersihkan Log (Purge)
+                // ──────────────────────────────────
+
+                hasActiveFilter() {
+                    return Boolean(
+                        (this.search && this.search.trim()) ||
+                        this.filterDoorId ||
+                        this.filterStatus ||
+                        this.dateFrom ||
+                        this.dateTo
+                    );
+                },
+
+                describeActiveFilters() {
+                    const parts = [];
+                    if (this.search && this.search.trim()) parts.push(`Cari: "${this.search.trim()}"`);
+                    if (this.filterDoorId) {
+                        const d = this.doors.find(x => String(x.id) === String(this.filterDoorId));
+                        parts.push(`Pintu: ${d ? d.name : ('#' + this.filterDoorId)}`);
+                    }
+                    if (this.filterStatus) parts.push(`Status: ${this.filterStatus.toUpperCase()}`);
+                    if (this.dateFrom) parts.push(`Dari: ${this.dateFrom}`);
+                    if (this.dateTo) parts.push(`Sampai: ${this.dateTo}`);
+                    if (!parts.length) return 'Belum ada filter aktif — pasang minimal 1 filter di halaman utama untuk memakai mode ini.';
+                    return 'Filter aktif: ' + parts.join(' • ');
+                },
+
+                openPurgeModal() {
+                    this.purgeForm = {
+                        mode: this.hasActiveFilter() ? 'filtered' : 'older_than_days',
+                        older_than_days: 30,
+                        confirm_text: ''
+                    };
+                    this.purgePreviewCount = 0;
+                    this.purgePreviewCutoff = null;
+                    this.purgePreviewError = '';
+                    this.purgeModalOpen = true;
+                    this.refreshPurgePreview();
+                },
+
+                buildPurgePayload() {
+                    const p = { mode: this.purgeForm.mode };
+                    if (this.purgeForm.mode === 'filtered') {
+                        if (this.search && this.search.trim()) p.search = this.search.trim();
+                        if (this.filterDoorId) p.door_id = parseInt(this.filterDoorId, 10);
+                        if (this.filterStatus) p.status = this.filterStatus;
+                        if (this.dateFrom) p.date_from = this.dateFrom;
+                        if (this.dateTo) p.date_to = this.dateTo;
+                    } else if (this.purgeForm.mode === 'older_than_days') {
+                        p.older_than_days = Number(this.purgeForm.older_than_days) || 0;
+                    } else if (this.purgeForm.mode === 'all') {
+                        p.confirm_text = (this.purgeForm.confirm_text || '').trim();
+                    }
+                    return p;
+                },
+
+                async refreshPurgePreview() {
+                    this.purgePreviewError = '';
+                    this.purgePreviewCutoff = null;
+
+                    if (this.purgeForm.mode === 'filtered' && !this.hasActiveFilter()) {
+                        this.purgePreviewCount = 0;
+                        this.purgePreviewError = 'Pasang minimal 1 filter terlebih dahulu di halaman Log Akses.';
+                        return;
+                    }
+                    if (this.purgeForm.mode === 'older_than_days' && (!this.purgeForm.older_than_days || this.purgeForm.older_than_days < 1)) {
+                        this.purgePreviewCount = 0;
+                        this.purgePreviewError = 'Masukkan jumlah hari minimal 1.';
+                        return;
+                    }
+
+                    this.purgePreviewLoading = true;
+                    try {
+                        const res = await fetch('/api/logs/purge/preview', {
+                            method: 'POST',
+                            headers: this.getHeaders(),
+                            body: JSON.stringify(this.buildPurgePayload())
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            this.purgePreviewCount = data.count || 0;
+                            this.purgePreviewCutoff = data.cutoff || null;
+                        } else {
+                            this.purgePreviewCount = 0;
+                            this.purgePreviewError = data.detail || 'Gagal menghitung preview.';
+                        }
+                    } catch (e) {
+                        this.purgePreviewCount = 0;
+                        this.purgePreviewError = 'Gagal terhubung ke server.';
+                    } finally {
+                        this.purgePreviewLoading = false;
+                    }
+                },
+
+                canSubmitPurge() {
+                    if (this.purgePreviewLoading || this.purgePreviewError || this.purgePreviewCount <= 0) return false;
+                    if (this.purgeForm.mode === 'all') {
+                        return (this.purgeForm.confirm_text || '').trim().toUpperCase() === 'HAPUS';
+                    }
+                    return true;
+                },
+
+                async submitPurgeLogs() {
+                    if (!this.canSubmitPurge()) return;
+                    const ok = await UIAlert.confirm({
+                        title: 'Konfirmasi Bersihkan Log',
+                        message: `Yakin ingin menghapus permanen ${this.purgePreviewCount} baris log akses?\n\nTindakan ini tidak dapat dibatalkan.`,
+                        type: 'warning',
+                        icon: 'fa-broom',
+                        confirmText: `Ya, Hapus (${this.purgePreviewCount})`,
+                        cancelText: 'Batal',
+                        danger: true
+                    });
+                    if (!ok) return;
+
+                    this.purgeSubmitting = true;
+                    try {
+                        const res = await fetch('/api/logs/purge', {
+                            method: 'POST',
+                            headers: this.getHeaders(),
+                            body: JSON.stringify(this.buildPurgePayload())
+                        });
+                        const data = await res.json();
+                        if (res.ok) {
+                            this.purgeModalOpen = false;
+                            this.selectedLogIds = [];
+                            this.page = 1;
+                            await this.fetchLogs();
+                            UIAlert.toast(data.message || 'Log akses berhasil dibersihkan.', 'success');
+                        } else {
+                            UIAlert.toast(data.detail || 'Gagal membersihkan log.', 'error', 'Gagal');
+                        }
+                    } catch (e) {
+                        console.error(e);
+                        UIAlert.toast('Tidak dapat terhubung ke server.', 'error');
+                    } finally {
+                        this.purgeSubmitting = false;
+                    }
+                },
+
+                // ──────────────────────────────────
+                //  Export & Formatters
+                // ──────────────────────────────────
 
                 async exportCSV() {
                     let q = '?export=1';
