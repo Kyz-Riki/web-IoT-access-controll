@@ -1354,6 +1354,7 @@
                 // === Edit state ===
                 editModalOpen: false,
                 editData: { id: null, uid: '', employee_name: '', division: '', access_level: '', is_active: true },
+                editInitialDivision: '',
                 editPrevNonAdminLevel: '',
                 editDoors: [],
                 editCustomLevelMode: false,
@@ -2132,6 +2133,35 @@
                     return (this.editData.access_level || '').trim().toLowerCase() === 'admin';
                 },
 
+                normalizeDoorLevelOption(rawLvl, validLevels) {
+                    const clean = (rawLvl || '').trim();
+                    if (!clean) return '';
+                    const match = (validLevels || []).find(v => v && v.toLowerCase() === clean.toLowerCase());
+                    return match || clean;
+                },
+
+                toDoorFormValue(allowed, rawLevel, validLevels) {
+                    if (!allowed) return '__DENY__';
+                    const norm = this.normalizeDoorLevelOption(rawLevel, validLevels);
+                    return norm ? 'LVL:' + norm : '__DENY__';
+                },
+
+                normalizeDoorFormValue(val) {
+                    if (!val || val === '__DENY__') return '__DENY__';
+                    if (val.startsWith('LVL:')) return 'LVL:' + val.slice(4).trim().toLowerCase();
+                    return val;
+                },
+
+                doorFormValueToPayload(doorId, formValue) {
+                    if (formValue === '__DENY__') {
+                        return { door_id: doorId, mode: 'deny', access_level: null };
+                    }
+                    if (formValue && formValue.startsWith('LVL:')) {
+                        return { door_id: doorId, mode: 'level', access_level: formValue.slice(4) };
+                    }
+                    return { door_id: doorId, mode: 'inherit', access_level: null };
+                },
+
                 getEditDoorOptions(ed) {
                     const opts = [...(ed.valid_levels || [])];
                     if (ed.formValue && ed.formValue.startsWith('LVL:')) {
@@ -2150,15 +2180,18 @@
                         }
                         this.editData.access_level = 'admin';
                     } else {
+                        const firstDoorLevel = (this.editDoors || [])
+                            .map(ed => (ed.formValue && ed.formValue.startsWith('LVL:') && ed.formValue.toLowerCase() !== 'lvl:admin') ? ed.formValue.slice(4) : '')
+                            .find(Boolean);
                         const fallback = this.editPrevNonAdminLevel
                             || this.matchScheduleByDivision(this.editData.division)
-                            || (this.editData.division || '').trim()
+                            || firstDoorLevel
                             || (this.getSelectableLevels()[0] || 'staff');
                         this.editData.access_level = fallback;
                         // Saat melepas status Admin, isi dropdown pintu dengan nilai wajar (bukan 'admin')
                         this.editDoors = this.editDoors.map(ed => {
-                            if (ed.formValue === 'LVL:admin') {
-                                const nextVal = ed.inheritedFormValue && ed.inheritedFormValue !== 'LVL:admin'
+                            if (this.normalizeDoorFormValue(ed.formValue) === 'LVL:admin') {
+                                const nextVal = ed.inheritedFormValue && this.normalizeDoorFormValue(ed.inheritedFormValue) !== 'LVL:admin'
                                     ? ed.inheritedFormValue
                                     : (ed.valid_levels && ed.valid_levels.length > 0 ? 'LVL:' + ed.valid_levels[0] : '__DENY__');
                                 return { ...ed, formValue: nextVal };
@@ -2171,6 +2204,7 @@
                 async openEditModal(card) {
                     await Promise.all([this.fetchScheduleLevels(), this.fetchDoors()]);
                     const curLvl = (card.access_level || 'staff').trim();
+                    const curDiv = (card.division || '').trim();
                     this.editData = {
                         id: card.id,
                         uid: card.uid || '',
@@ -2179,6 +2213,7 @@
                         access_level: curLvl,
                         is_active: card.is_active
                     };
+                    this.editInitialDivision = curDiv;
                     this.editPrevNonAdminLevel = curLvl.toLowerCase() === 'admin' ? '' : curLvl;
                     this.editDoors = [];
                     this.editCustomLevelMode = false;
@@ -2190,12 +2225,8 @@
                             if (res.ok) {
                                 const data = await res.json();
                                 this.editDoors = (data.doors || []).map(d => {
-                                    const effVal = !d.allowed
-                                        ? '__DENY__'
-                                        : (d.effective_level ? 'LVL:' + d.effective_level : '__DENY__');
-                                    const inhVal = !d.inherited_allowed
-                                        ? '__DENY__'
-                                        : (d.inherited_level ? 'LVL:' + d.inherited_level : '__DENY__');
+                                    const effVal = this.toDoorFormValue(d.allowed, d.effective_level, d.valid_levels);
+                                    const inhVal = this.toDoorFormValue(d.inherited_allowed, d.inherited_level, d.valid_levels);
                                     return {
                                         ...d,
                                         formValue: effVal,
@@ -2244,24 +2275,51 @@
                             return;
                         }
 
-                        // Simpan jadwal per pintu yang benar-benar berubah (jika non-admin & ada pintu terdaftar)
+                        // Pertahankan / simpan jadwal per pintu untuk non-admin
                         const isAdmin = (this.editData.access_level || '').trim().toLowerCase() === 'admin';
                         if (!isAdmin && this.editDoors.length > 0) {
-                            const changedDoors = this.editDoors.filter(ed => ed.formValue !== ed.initialFormValue);
-                            if (changedDoors.length > 0) {
-                                const doorsPayload = changedDoors.map(ed => {
-                                    // Jika pilihan sama dengan aturan divisi/bawaan, hapus override agar tetap sinkron otomatis
-                                    if (ed.formValue === ed.inheritedFormValue) {
+                            const divisionChanged = (this.editData.division || '').trim().toLowerCase() !== (this.editInitialDivision || '').trim().toLowerCase();
+                            let doorsPayload = [];
+
+                            if (divisionChanged) {
+                                // Evaluasi aturan warisan baru setelah divisi berubah agar mengubah nama divisi tidak mengubah jadwal pintu
+                                let freshDoorsMap = new Map();
+                                try {
+                                    const freshRes = await fetch(`/api/cards/${this.editData.id}/doors`, { headers: this.getHeaders() });
+                                    if (freshRes.ok) {
+                                        const freshData = await freshRes.json();
+                                        (freshData.doors || []).forEach(fd => freshDoorsMap.set(fd.door_id, fd));
+                                    }
+                                } catch (e) { console.error(e); }
+
+                                for (const ed of this.editDoors) {
+                                    const fd = freshDoorsMap.get(ed.door_id);
+                                    if (!fd) {
+                                        doorsPayload.push(this.doorFormValueToPayload(ed.door_id, ed.formValue));
+                                        continue;
+                                    }
+                                    const newInhVal = this.toDoorFormValue(fd.inherited_allowed, fd.inherited_level, fd.valid_levels);
+                                    if (this.normalizeDoorFormValue(ed.formValue) === this.normalizeDoorFormValue(newInhVal)) {
+                                        if (fd.override_mode !== 'inherit') {
+                                            doorsPayload.push({ door_id: ed.door_id, mode: 'inherit', access_level: null });
+                                        }
+                                    } else {
+                                        doorsPayload.push(this.doorFormValueToPayload(ed.door_id, ed.formValue));
+                                    }
+                                }
+                            } else {
+                                const changedDoors = this.editDoors.filter(
+                                    ed => this.normalizeDoorFormValue(ed.formValue) !== this.normalizeDoorFormValue(ed.initialFormValue)
+                                );
+                                doorsPayload = changedDoors.map(ed => {
+                                    if (this.normalizeDoorFormValue(ed.formValue) === this.normalizeDoorFormValue(ed.inheritedFormValue)) {
                                         return { door_id: ed.door_id, mode: 'inherit', access_level: null };
                                     }
-                                    if (ed.formValue === '__DENY__') {
-                                        return { door_id: ed.door_id, mode: 'deny', access_level: null };
-                                    }
-                                    if (ed.formValue && ed.formValue.startsWith('LVL:')) {
-                                        return { door_id: ed.door_id, mode: 'level', access_level: ed.formValue.slice(4) };
-                                    }
-                                    return { door_id: ed.door_id, mode: 'inherit', access_level: null };
+                                    return this.doorFormValueToPayload(ed.door_id, ed.formValue);
                                 });
+                            }
+
+                            if (doorsPayload.length > 0) {
                                 const resDoors = await fetch(`/api/cards/${this.editData.id}/doors`, {
                                     method: 'PUT',
                                     headers: this.getHeaders(),
