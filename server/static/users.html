@@ -12,18 +12,7 @@
     <style>
         body { font-family: 'Open Sans', sans-serif; }
     </style>
-    <script>
-        // Auth Guard
-        (function() {
-            const token = localStorage.getItem('access_token');
-            const role = localStorage.getItem('user_role');
-            if (!token) {
-                window.location.href = '/login';
-            } else if (role !== 'owner') {
-                window.location.href = '/?denied=1';
-            }
-        })();
-    </script>
+    <script src="/static/js/auth-guard.js" data-roles="owner"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">

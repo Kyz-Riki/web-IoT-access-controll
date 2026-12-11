@@ -2,6 +2,7 @@
 #define API_CLIENT_H
 
 #include <Arduino.h>
+#include "types.h"
 
 // ============================================
 //  API Client — Komunikasi Efisien (Zero Heap Fragmentation)
@@ -21,18 +22,30 @@ struct TapResponse {
 bool apiSyncWhitelist();
 
 /// Kirim tap event ke server untuk validasi (online mode)
-TapResponse apiSendTap(const char* uid);
-TapResponse apiSendTap(const String &uid);
+TapResponse apiSendTap(const char* uid, Direction dir = DIR_IN);
+TapResponse apiSendTap(const String &uid, Direction dir = DIR_IN);
 
-/// Kirim tap event sebagai log saja (offline mode — validasi sudah lokal)
+/// Kirim tap event sebagai log saja (offline mode / exit local-first / break-glass)
 bool apiSendTapLog(const char* uid, const char* status,
-                   const char* reason, const char* accessLevel);
+                   const char* reason, const char* accessLevel,
+                   Direction dir = DIR_IN,
+                   uint32_t tsEpoch = 0,
+                   uint32_t ageSec = 0,
+                   const char* eventId = NULL);
 bool apiSendTapLog(const String &uid, const String &status,
-                   const String &reason, const String &accessLevel);
+                   const String &reason, const String &accessLevel,
+                   Direction dir = DIR_IN,
+                   uint32_t tsEpoch = 0,
+                   uint32_t ageSec = 0,
+                   const char* eventId = NULL);
 
-/// Kirim heartbeat ke server dengan metrik uptime & heap health
+/// Kirim heartbeat ke server dengan metrik uptime, heap health, dan status reader keluar
 /// Jika whitelistVerOut diberikan, versi whitelist terbaru dari server akan diisi ke buffer tsb
-bool apiSendHeartbeat(const char* doorState, char* whitelistVerOut = NULL, size_t verMaxLen = 0);
+bool apiSendHeartbeat(const char* doorState,
+                      char* whitelistVerOut = NULL,
+                      size_t verMaxLen = 0,
+                      bool exitReaderActive = false,
+                      int32_t readerOutIdleSec = -1);
 bool apiSendHeartbeat(const String &doorState);
 
 /// Kirim update status pintu ke server

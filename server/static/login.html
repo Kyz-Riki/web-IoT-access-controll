@@ -33,6 +33,11 @@
                 <p class="text-sm text-gray-500 mt-1">Silakan login ke akun Anda</p>
             </div>
 
+            <div x-show="infoMsg" class="mb-4 p-3 rounded bg-yellow-50 text-yellow-800 text-sm border border-yellow-200 flex items-center gap-2" style="display: none;">
+                <i class="fas fa-clock flex-shrink-0"></i>
+                <span x-text="infoMsg"></span>
+            </div>
+
             <div x-show="errorMsg" class="mb-4 p-3 rounded bg-red-50 text-red-700 text-sm border border-red-200" x-text="errorMsg" style="display: none;"></div>
 
             <form @submit.prevent="submitLogin" class="space-y-5">
@@ -75,11 +80,61 @@
             Alpine.data('loginForm', () => ({
                 username: '',
                 password: '',
+                infoMsg: '',
                 errorMsg: '',
+                nextUrl: '/',
                 isLoading: false,
+
+                init() {
+                    const params = new URLSearchParams(window.location.search);
+                    const rawNext = params.get('next') || '';
+                    if (rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/login')) {
+                        this.nextUrl = rawNext;
+                    }
+                    const isExpired = params.get('expired') === '1';
+                    if (isExpired) {
+                        this.infoMsg = 'Sesi login Anda telah berakhir. Silakan login kembali.';
+                        localStorage.removeItem('access_token');
+                        localStorage.removeItem('user_role');
+                        window.history.replaceState({}, '', '/login');
+                        return;
+                    }
+
+                    // Jika masih ada token lama: bersihkan bila expired, atau lanjut ke dashboard bila masih sah di server
+                    const existing = localStorage.getItem('access_token');
+                    if (existing) {
+                        let validLocal = false;
+                        try {
+                            const parts = existing.split('.');
+                            if (parts.length === 3) {
+                                let b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+                                while (b64.length % 4 !== 0) b64 += '=';
+                                const payload = JSON.parse(atob(b64));
+                                validLocal = typeof payload.exp === 'number' && payload.exp > Math.floor(Date.now() / 1000) + 10;
+                            }
+                        } catch (e) { validLocal = false; }
+
+                        if (!validLocal) {
+                            localStorage.removeItem('access_token');
+                            localStorage.removeItem('user_role');
+                        } else {
+                            fetch('/api/auth/me', { headers: { 'Authorization': 'Bearer ' + existing } })
+                                .then(r => {
+                                    if (r.ok) {
+                                        window.location.replace(this.nextUrl);
+                                    } else {
+                                        localStorage.removeItem('access_token');
+                                        localStorage.removeItem('user_role');
+                                    }
+                                })
+                                .catch(() => {});
+                        }
+                    }
+                },
 
                 async submitLogin() {
                     this.errorMsg = '';
+                    this.infoMsg = '';
                     this.isLoading = true;
 
                     try {
@@ -97,7 +152,7 @@
                         if (res.ok) {
                             localStorage.setItem('access_token', data.access_token);
                             localStorage.setItem('user_role', data.role);
-                            window.location.href = '/';
+                            window.location.replace(this.nextUrl || '/');
                         } else {
                             this.errorMsg = data.detail || 'Login gagal.';
                         }

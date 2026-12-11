@@ -117,21 +117,22 @@ bool apiSyncWhitelist() {
   return false;
 }
 
-TapResponse apiSendTap(const char* uid) {
+TapResponse apiSendTap(const char* uid, Direction dir) {
   TapResponse response;
   response.success = false;
   strncpy(response.action, "deny", sizeof(response.action));
   strncpy(response.reason, "server_error", sizeof(response.reason));
   response.cardHolder[0] = '\0';
 
-  char body[256];
-  StaticJsonDocument<256> doc;
-  doc["esp_id"] = ESP_ID;
-  doc["uid"] = uid ? uid : "";
+  char body[384];
+  StaticJsonDocument<384> doc;
+  doc["esp_id"]    = ESP_ID;
+  doc["uid"]       = uid ? uid : "";
   doc["door_name"] = DOOR_NAME;
+  doc["direction"] = dirToStr(dir);
   size_t bodyLen = serializeJson(doc, body, sizeof(body));
 
-  Serial.printf("[API] 📤 POST tap (%s)... ", uid);
+  Serial.printf("[API] 📤 POST tap (%s, dir=%s)... ", uid ? uid : "", dirToStr(dir));
 
   WiFiClient client;
   if (!_connectClient(client)) {
@@ -168,21 +169,33 @@ TapResponse apiSendTap(const char* uid) {
   return response;
 }
 
-TapResponse apiSendTap(const String &uid) {
-  return apiSendTap(uid.c_str());
+TapResponse apiSendTap(const String &uid, Direction dir) {
+  return apiSendTap(uid.c_str(), dir);
 }
 
 bool apiSendTapLog(const char* uid, const char* status,
-                   const char* reason, const char* accessLevel) {
-  char body[256];
-  StaticJsonDocument<256> doc;
-  doc["esp_id"] = ESP_ID;
-  doc["uid"] = uid ? uid : "";
-  doc["status"] = status ? status : "denied";
-  doc["reason"] = reason ? reason : "";
-  doc["access_level"] = accessLevel ? accessLevel : "level_1";
-  doc["door_name"] = DOOR_NAME;
+                   const char* reason, const char* accessLevel,
+                   Direction dir,
+                   uint32_t tsEpoch,
+                   uint32_t ageSec,
+                   const char* eventId) {
+  char body[448];
+  StaticJsonDocument<448> doc;
+  doc["esp_id"]            = ESP_ID;
+  doc["uid"]               = uid ? uid : "";
+  doc["status"]            = status ? status : "denied";
+  doc["reason"]            = reason ? reason : "";
+  doc["access_level"]      = accessLevel ? accessLevel : "";
+  doc["door_name"]         = DOOR_NAME;
+  doc["direction"]         = dirToStr(dir);
   doc["validated_locally"] = true;
+  if (tsEpoch > 0) {
+    doc["tapped_at"] = tsEpoch;
+  }
+  doc["age_sec"] = ageSec;
+  if (eventId && eventId[0] != '\0') {
+    doc["event_id"] = eventId;
+  }
   size_t bodyLen = serializeJson(doc, body, sizeof(body));
 
   WiFiClient client;
@@ -201,27 +214,42 @@ bool apiSendTapLog(const char* uid, const char* status,
 }
 
 bool apiSendTapLog(const String &uid, const String &status,
-                   const String &reason, const String &accessLevel) {
-  return apiSendTapLog(uid.c_str(), status.c_str(), reason.c_str(), accessLevel.c_str());
+                   const String &reason, const String &accessLevel,
+                   Direction dir,
+                   uint32_t tsEpoch,
+                   uint32_t ageSec,
+                   const char* eventId) {
+  return apiSendTapLog(uid.c_str(), status.c_str(), reason.c_str(), accessLevel.c_str(),
+                       dir, tsEpoch, ageSec, eventId);
 }
 
-bool apiSendHeartbeat(const char* doorState, char* whitelistVerOut, size_t verMaxLen) {
+bool apiSendHeartbeat(const char* doorState,
+                      char* whitelistVerOut,
+                      size_t verMaxLen,
+                      bool exitReaderActive,
+                      int32_t readerOutIdleSec) {
   if (whitelistVerOut && verMaxLen > 0) {
     whitelistVerOut[0] = '\0';
   }
 
-  char body[384];
-  StaticJsonDocument<384> doc;
-  doc["esp_id"] = ESP_ID;
-  doc["mac_address"] = wifiGetMacAddress();
-  doc["door_name"] = DOOR_NAME;
-  doc["door_state"] = doorState ? doorState : "locked";
-  doc["uptime"] = millis() / 1000;
-  doc["connection"] = "wifi";
-  doc["wifi_rssi"] = wifiGetRSSI();
+  char body[448];
+  StaticJsonDocument<448> doc;
+  doc["esp_id"]         = ESP_ID;
+  doc["mac_address"]    = wifiGetMacAddress();
+  doc["ip_address"]     = wifiGetIP();
+  doc["door_name"]      = DOOR_NAME;
+  doc["door_state"]     = doorState ? doorState : "locked";
+  doc["uptime"]         = millis() / 1000;
+  doc["connection"]     = "wifi";
+  doc["wifi_rssi"]      = wifiGetRSSI();
   // Metrik kesehatan RAM untuk monitoring 24/7
-  doc["free_heap"] = ESP.getFreeHeap();
+  doc["free_heap"]      = ESP.getFreeHeap();
   doc["max_alloc_heap"] = ESP.getMaxAllocHeap();
+  // Status reader keluar (Fase 4 / §6.7)
+  doc["exit_reader"]    = exitReaderActive;
+  if (exitReaderActive && readerOutIdleSec >= 0) {
+    doc["reader_out_idle_s"] = readerOutIdleSec;
+  }
 
   size_t bodyLen = serializeJson(doc, body, sizeof(body));
 

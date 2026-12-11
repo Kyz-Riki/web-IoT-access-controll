@@ -135,6 +135,20 @@ async def get_dashboard_stats(
     )
     denied = (await cursor.fetchone())["total"]
 
+    # Masuk (granted) hari ini
+    cursor = await db.execute(
+        "SELECT COUNT(*) as total FROM access_logs WHERE DATE(timestamp) = ? AND status = 'granted' AND direction = 'in'",
+        (today,)
+    )
+    entries_today = (await cursor.fetchone())["total"]
+
+    # Keluar (granted) hari ini
+    cursor = await db.execute(
+        "SELECT COUNT(*) as total FROM access_logs WHERE DATE(timestamp) = ? AND status = 'granted' AND direction = 'out'",
+        (today,)
+    )
+    exits_today = (await cursor.fetchone())["total"]
+
     # Total kartu fisik (sudah memiliki UID)
     cursor = await db.execute("SELECT COUNT(*) as total FROM cards WHERE uid IS NOT NULL AND TRIM(uid) != ''")
     total_cards = (await cursor.fetchone())["total"]
@@ -149,15 +163,18 @@ async def get_dashboard_stats(
 
     # 5 log terakhir
     cursor = await db.execute(
-        "SELECT * FROM access_logs ORDER BY timestamp DESC LIMIT 5"
+        "SELECT * FROM access_logs ORDER BY timestamp DESC, id DESC LIMIT 5"
     )
     recent_rows = await cursor.fetchall()
     recent_logs = []
     for row in recent_rows:
+        row_keys = row.keys()
         is_btn = (row["uid"] or "").upper() == "BUTTON" or (row["denied_reason"] or "").lower() == "manual_unlock"
         holder = row["card_holder"] or ("Push Button (Tombol Keluar)" if is_btn else "Unknown")
-        div = (row["division"] if "division" in row.keys() else None) or ("Tombol Fisik" if is_btn else "")
+        div = (row["division"] if "division" in row_keys else None) or ("Tombol Fisik" if is_btn else "")
         recent_logs.append({
+            "id": row["id"],
+            "event_id": row["event_id"] if "event_id" in row_keys else None,
             "uid": row["uid"],
             "card_holder": holder,
             "employee_name": holder,
@@ -165,7 +182,10 @@ async def get_dashboard_stats(
             "status": row["status"],
             "denied_reason": row["denied_reason"],
             "door_name": row["door_name"],
-            "timestamp": row["timestamp"]
+            "door_id": row["door_id"] if "door_id" in row_keys else None,
+            "direction": row["direction"] if "direction" in row_keys else None,
+            "timestamp": row["timestamp"],
+            "received_at": row["received_at"] if "received_at" in row_keys else None,
         })
 
     # Status door
@@ -192,17 +212,22 @@ async def get_dashboard_stats(
 
         effective_state = row["current_state"] if is_online else "locked"
 
+        door_keys = row.keys()
+        exit_reader_raw = row["exit_reader"] if "exit_reader" in door_keys else None
         doors_status.append({
             "id": row["id"],
             "name": row["name"],
             "esp_id": row["esp_id"],
-            "mac_address": row["mac_address"] if "mac_address" in row.keys() else None,
+            "mac_address": row["mac_address"] if "mac_address" in door_keys else None,
+            "ip_address": row["ip_address"] if "ip_address" in door_keys else None,
             "current_state": effective_state,
             "is_online": is_online,
             "wifi_rssi": row["wifi_rssi"],
             "uptime": row["uptime"],
-            "free_heap": row["free_heap"] if "free_heap" in row.keys() else None,
-            "max_alloc_heap": row["max_alloc_heap"] if "max_alloc_heap" in row.keys() else None,
+            "free_heap": row["free_heap"] if "free_heap" in door_keys else None,
+            "max_alloc_heap": row["max_alloc_heap"] if "max_alloc_heap" in door_keys else None,
+            "exit_reader": bool(exit_reader_raw) if exit_reader_raw is not None else None,
+            "reader_out_idle_s": row["reader_out_idle_s"] if "reader_out_idle_s" in door_keys else None,
             "last_heartbeat": row["last_heartbeat"],
             "last_activity": row["last_activity"]
         })
@@ -211,6 +236,8 @@ async def get_dashboard_stats(
         "total_taps_today": total_taps,
         "granted_today": granted,
         "denied_today": denied,
+        "entries_today": entries_today,
+        "exits_today": exits_today,
         "total_cards": total_cards,
         "active_cards": active_cards,
         "unassigned_cards": unassigned_cards,

@@ -1,6 +1,8 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
+#include "types.h"   // Dibutuhkan oleh REGISTER_READER & modul lainnya
+
 // ============================================
 //  TEST-DEV: Konfigurasi untuk Testing
 //  Berdasarkan template.ino (Wiegand dengan filter pulsa)
@@ -11,23 +13,32 @@
 //  HARDWARE PINS — ESP32-S3
 // ============================================
 
-// RFID Reader Wiegand (dari template.ino)
-#define PIN_D0          4    // Data 0 (kabel Hijau) — voltage divider 5V→3.3V
-#define PIN_D1          5    // Data 1 (kabel Kuning) — voltage divider 5V→3.3V
+// Reader MASUK (sisi luar pintu)
+#define PIN_IN_D0              4     // Data 0 (kabel Hijau) — voltage divider 5V→3.3V
+#define PIN_IN_D1              5     // Data 1 (kabel Kuning) — voltage divider 5V→3.3V
+
+// Reader KELUAR (sisi dalam pintu) — menggantikan push button
+#define PIN_OUT_D0             15    // Data 0 (kabel Hijau) — voltage divider 5V→3.3V
+#define PIN_OUT_D1             16    // Data 1 (kabel Kuning) — voltage divider 5V→3.3V
+#define ENABLE_EXIT_READER     true  // true = aktifkan reader keluar (2 reader)
+#define SWAP_READERS           false // true = tukar pin reader IN <-> OUT tanpa bongkar wiring
 
 // Relay — dropbolt lock
-#define PIN_RELAY       6    // Relay IN (resistor 1k seri ke IN relay)
-#define RELAY_ACTIVE_LOW  true   // true = relay module active LOW
+#define PIN_RELAY              6     // Relay IN (resistor 1k seri ke IN relay)
+#define RELAY_ACTIVE_LOW       true  // true = relay module active LOW
 
-// Push Button — manual unlock dari dalam (NO ke GND)
-#define PIN_BTN         15   // kaki 1 ke GND, kaki 2 ke pin 15
+// Kontak NO break-glass darurat untuk LOG saja (-1 = nonaktif)
+// Pemutusan power dropbolt dilakukan secara hardware lewat kontak NC break-glass
+#define PIN_EMERGENCY_BTN      7
 
-// LED & Buzzer Reader (opsional, set -1 jika tidak pakai)
-#define RFID_LED_PIN    -1   // LED reader (active LOW)
-#define RFID_BUZZER_PIN -1   // Buzzer reader (active LOW)
+// LED & Buzzer per reader (opsional, active LOW, set -1 jika tidak pakai)
+#define RFID_IN_LED_PIN        -1
+#define RFID_IN_BUZZER_PIN     -1
+#define RFID_OUT_LED_PIN       -1
+#define RFID_OUT_BUZZER_PIN    -1
 
 // Door Sensor (opsional, set -1 jika tidak pakai)
-#define DOOR_SENSOR_PIN -1
+#define DOOR_SENSOR_PIN        -1
 
 // ============================================
 //  KONFIGURASI NETWORK — WiFi Only (untuk tes)
@@ -90,6 +101,23 @@ const char* wifiGetDeviceId();
 #define IGNORE_MS       800     // Abaikan input setelah relay berpindah
 
 // ============================================
+//  ATURAN DUAL READER (MASUK & KELUAR)
+// ============================================
+
+// Samakan EXIT_REQUIRE_SCHEDULE dengan server/config.py!
+#define EXIT_REQUIRE_SCHEDULE   false // false = keluar tidak cek jadwal
+#define EXIT_LOCAL_FIRST        true  // true = reader keluar validasi whitelist lokal dulu (respons instan)
+
+// Registrasi kartu baru hanya lewat reader ini (reader keluar tetap jalan normal)
+#define REGISTER_READER         READER_IN
+
+// Dedupe UID sama di reader berbeda untuk mitigasi cross-read (ms)
+#define CROSS_READ_DEDUP_MS     2000
+
+// Jam dianggap valid jika epoch UTC > 2023-11-14 (NTP sudah sync)
+#define MIN_VALID_EPOCH         1700000000UL
+
+// ============================================
 //  NTP
 // ============================================
 
@@ -117,16 +145,18 @@ const char* wifiGetDeviceId();
 
 #define WDT_TIMEOUT_SEC         15      // Timeout Hardware Watchdog (15 detik — aman untuk dual-core & network)
 #define NET_TASK_STACK_SIZE     8192    // Ukuran stack task Core 0 (bytes)
-#define TAP_QUEUE_SIZE          32      // Kapasitas antrean tap event offline
+#define TAP_QUEUE_SIZE          64      // Kapasitas antrean tap event offline (2 reader)
 
 // ============================================
 //  OTA (Over-The-Air) WIRELESS UPLOAD
 // ============================================
 
-#define ENABLE_OTA              true    // Aktifkan upload firmware via WiFi
-#define OTA_HOSTNAME            "esp-door-dev" // Nama hostname mDNS di jaringan
+#define ENABLE_OTA              true           // Aktifkan upload firmware via WiFi
+// Kosongkan ("") agar hostname mDNS otomatis unik mengikuti ESP_ID (misal: esp-a1b2c3.local).
+// Aman untuk multi-ESP32 di 1 jaringan tanpa bentrok nama.
+#define OTA_HOSTNAME_CUSTOM     ""
 #define OTA_PASSWORD            "admin123"     // Password upload (kosongkan jika tanpa password)
-#define OTA_PORT                3232    // Port standar ArduinoOTA
+#define OTA_PORT                3232           // Port standar ArduinoOTA
 
 // ============================================
 //  MODE TESTING
@@ -141,6 +171,9 @@ const char* wifiGetDeviceId();
 #define REQUIRE_PARITY   true
 
 // true  = cetak heartbeat Serial tiap 2 detik (debug)
-#define DEBUG_HEARTBEAT  false
+#define DEBUG_HEARTBEAT          false
+
+// true  = uji 2 reader Wiegand lewat Serial saja (tanpa WiFi/server, Fase 3)
+#define WIEGAND_SERIAL_TEST_ONLY false
 
 #endif // CONFIG_H

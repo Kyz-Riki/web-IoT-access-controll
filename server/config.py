@@ -15,6 +15,9 @@ PORT = int(os.getenv("PORT", "8000"))
 HEARTBEAT_TIMEOUT_SEC = int(os.getenv("HEARTBEAT_TIMEOUT_SEC", "60"))
 # Jika ESP32 tidak kirim heartbeat dalam 60 detik, dianggap offline
 
+# Aturan reader KELUAR: False = kartu terdaftar & aktif boleh keluar tanpa cek jadwal
+EXIT_REQUIRE_SCHEDULE = os.getenv("EXIT_REQUIRE_SCHEDULE", "false").strip().lower() in ("1", "true", "yes", "on")
+
 # Timezone (untuk log)
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Jakarta")
 

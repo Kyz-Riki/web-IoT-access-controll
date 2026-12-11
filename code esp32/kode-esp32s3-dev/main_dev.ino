@@ -1,3 +1,4 @@
+#include "types.h"
 #include "config.h"
 #include "wifi_manager.h"
 #include "wiegand_reader.h"
@@ -5,10 +6,111 @@
 #include "access_control.h"
 #include "api_client.h"
 
+#if WIEGAND_SERIAL_TEST_ONLY
+
+// ============================================
+//  MODE UJI DRIVER DUAL WIEGAND VIA SERIAL (FASE 3)
+//  Set WIEGAND_SERIAL_TEST_ONLY true di config.h untuk menguji
+//  Reader IN & Reader OUT tanpa WiFi / Server.
+// ============================================
+
+static unsigned long _testLastTap[READER_COUNT] = { 0, 0 };
+static unsigned long _testLastNoiseReport = 0;
+
+void setup() {
+  relayInit();
+#ifdef RGB_BUILTIN
+  neopixelWrite(RGB_BUILTIN, 0, 0, 0);
+#endif
+  Serial.begin(SERIAL_BAUD);
+  unsigned long t0 = millis();
+  while (!Serial && millis() - t0 < 3000) { delay(10); }
+  delay(200);
+
+  Serial.println();
+  Serial.println("====================================================");
+  Serial.println("   TEST DRIVER DUAL WIEGAND (SERIAL ONLY — FASE 3)");
+  Serial.println("   Ketik 'r' + Enter : simulasi relay unlock + ignore");
+  Serial.println("   Ketik 's' + Enter : status noise & idle per reader");
+  Serial.println("====================================================");
+
+  wiegandInit();
+  relaySetIgnore(1000);
+  wiegandClearAll();
+}
+
+void loop() {
+  if (!relayIsIgnoring()) {
+    wiegandLatchAll();
+  }
+  relayUpdate();
+
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == 'r' || c == 'R') {
+      if (!relayIsIgnoring()) {
+        wiegandLatchAll();
+      }
+      Serial.println("[TEST] 🔓 Simulasi relayUnlockTimed(2000ms) + ignore noise...");
+      relayUnlockTimed(2000);
+    } else if (c == 's' || c == 'S') {
+      for (uint8_t i = 0; i < READER_COUNT; i++) {
+        ReaderId r = static_cast<ReaderId>(i);
+        Serial.printf("[TEST] Reader %-3s | enabled=%s | idle=%us | rejected=%u\n",
+                      readerToStr(r),
+                      wiegandIsEnabled(r) ? "YES" : "NO",
+                      (unsigned)wiegandGetLastFrameAgeSec(r),
+                      (unsigned)wiegandGetRejectedCount(r));
+      }
+    }
+  }
+
+  if (millis() - _testLastNoiseReport >= 5000) {
+    _testLastNoiseReport = millis();
+    for (uint8_t i = 0; i < READER_COUNT; i++) {
+      ReaderId r = static_cast<ReaderId>(i);
+      uint32_t rj = wiegandGetRejectedCount(r);
+      if (rj > 0) {
+        Serial.printf("[Wiegand %s Filter] ℹ️ %u pulsa noise dibuang\n",
+                      readerToStr(r), (unsigned)rj);
+      }
+    }
+  }
+
+  if (relayIsIgnoring()) {
+    wiegandDiscardRaw();
+    return;
+  }
+
+  for (uint8_t i = 0; i < READER_COUNT; i++) {
+    ReaderId r = static_cast<ReaderId>(i);
+    if (!wiegandIsEnabled(r)) continue;
+
+    String uidStr;
+    uint8_t bits = 0;
+    if (!wiegandTakeCard(r, uidStr, bits)) continue;
+
+    if (millis() - _testLastTap[i] < ANTI_DOUBLE_TAP_MS) {
+      wiegandClearPending(r);
+      continue;
+    }
+    _testLastTap[i] = millis();
+
+    Serial.printf("[TEST] 🪪 Reader %-3s (%s) -> UID: %s (%u bit) @ %lums\n",
+                  readerToStr(r),
+                  dirToStr(r == READER_OUT ? DIR_OUT : DIR_IN),
+                  uidStr.c_str(), bits, millis());
+  }
+}
+
+#else  // !WIEGAND_SERIAL_TEST_ONLY
+
 #if ENABLE_OTA
 #include <ArduinoOTA.h>
 #endif
 
+#include <time.h>
+#include <esp_system.h>
 #include <esp_idf_version.h>
 #include <esp_task_wdt.h>
 #include <freertos/FreeRTOS.h>
@@ -19,29 +121,42 @@
 //  FreeRTOS Queue Data Structures
 // ============================================
 
-enum EventType {
+enum EventType : uint8_t {
   EVENT_TAP_LOG,
   EVENT_REGISTER_SCAN
 };
 
 struct TapEvent {
   EventType type;
-  char uid[UID_MAX_LENGTH + 1];
-  char status[12];       // "granted" / "denied"
-  char reason[24];       // "unregistered", "blocked", "out_of_schedule", "manual_unlock"
-  char accessLevel[12];  // "admin", "level_1", "physical", etc.
+  char      uid[UID_MAX_LENGTH + 1];
+  char      status[12];       // "granted" / "denied"
+  char      reason[24];       // "unregistered", "blocked", "out_of_schedule", "manual_unlock"
+  char      accessLevel[12];  // "admin", "S1", "physical", etc.
+  uint8_t   direction;        // Direction (DIR_IN / DIR_OUT)
+  uint32_t  tsEpoch;          // Epoch UTC saat tap (0 jika NTP belum valid)
+  uint32_t  tapMs;            // millis() saat tap -> hitung age_sec saat kirim
+  uint32_t  seq;              // Nomor urut event -> event_id unik
 };
 
-static QueueHandle_t xTapQueue = NULL;
+static QueueHandle_t xTapQueue      = NULL;
 static TaskHandle_t  xNetTaskHandle = NULL;
 
 // ============================================
-//  Timing Trackers (Core 1)
+//  Timing & Dedupe Trackers (Core 1)
 // ============================================
 
-static unsigned long lastTapTime     = 0;
-static unsigned long lastNoiseReport = 0;
-static unsigned long lastDebugHb     = 0;
+static unsigned long lastTapTime[READER_COUNT] = { 0, 0 };
+static unsigned long lastNoiseReport           = 0;
+static unsigned long lastDebugHb               = 0;
+
+// Dedupe cross-read antar reader (D8)
+static char          lastCrossUid[UID_MAX_LENGTH + 1] = { 0 };
+static unsigned long lastCrossMs                      = 0;
+static uint8_t       lastCrossReader                  = READER_COUNT;
+
+// ID unik per boot & sequence number untuk idempotensi event_id
+static char     bootTag[9] = { 0 };
+static uint32_t eventSeq   = 0;
 
 // ============================================
 //  Shared State (Thread-Safe)
@@ -50,16 +165,20 @@ static unsigned long lastDebugHb     = 0;
 static volatile bool registerMode          = false; // True jika dashboard meminta registrasi kartu
 static volatile bool serverAvailable       = false;
 static volatile bool remoteUnlockRequested = false; // True jika ada remote unlock dari web
+static volatile bool otaInProgress         = false; // True saat Core 0 sedang flashing OTA
 
 // ============================================
 //  Forward Declarations
 // ============================================
 
-void checkPushButton();
-void handleManualUnlock();
-void handleCardTap(const char* uid, uint8_t bits);
-void feedbackGranted();
-void feedbackDenied();
+uint32_t nowEpochOrZero();
+void enqueueTapLog(const char* uid, const char* status, const char* reason,
+                   const char* accessLevel, Direction dir);
+void checkEmergencyButton();
+void pollReader(ReaderId reader, Direction dir);
+void handleCardTap(const char* uid, uint8_t bits, Direction dir, ReaderId reader);
+void feedbackGranted(ReaderId reader);
+void feedbackDenied(ReaderId reader);
 void networkTask(void *pvParameters);
 void initWatchdog();
 #if ENABLE_OTA
@@ -80,6 +199,9 @@ void setup() {
   neopixelWrite(RGB_BUILTIN, 0, 0, 0);
 #endif
 
+  // Buat tag acak per boot untuk event_id unik lintas reboot
+  snprintf(bootTag, sizeof(bootTag), "%08x", (unsigned)esp_random());
+
   Serial.begin(SERIAL_BAUD);
   unsigned long t0 = millis();
   while (!Serial && millis() - t0 < 3000) { delay(10); }
@@ -87,41 +209,49 @@ void setup() {
 
   Serial.println();
   Serial.println("====================================================");
-  Serial.println("   ACCESS CONTROL IoT (test-dev) — ESP32-S3 (Dual-Core)");
-  Serial.printf("   Device ID : %s\n", ESP_ID);
-  Serial.printf("   Pintu     : %s\n", DOOR_NAME);
-  Serial.printf("   Mode Tes  : %s\n", ALLOW_ANY_CARD ? "Semua Kartu Valid" : "Validasi Server/Whitelist");
+  Serial.println("   ACCESS CONTROL IoT (Dual-RFID IN/OUT) — ESP32-S3");
+  Serial.printf("   Device ID   : %s (boot=%s)\n", ESP_ID, bootTag);
+  Serial.printf("   Pintu       : %s\n", DOOR_NAME);
+  Serial.printf("   Reader OUT  : %s%s\n",
+                ENABLE_EXIT_READER ? "Aktif" : "Nonaktif",
+                (ENABLE_EXIT_READER && SWAP_READERS) ? " (SWAPPED)" : "");
+  Serial.printf("   Exit Rule   : %s | %s\n",
+                EXIT_LOCAL_FIRST ? "Local-First" : "Server-First",
+                EXIT_REQUIRE_SCHEDULE ? "Wajib Jadwal" : "Bebas Jadwal");
+  Serial.printf("   Reg Reader  : Reader %s (Reader OUT selalu normal)\n", readerToStr(REGISTER_READER));
+  Serial.printf("   Mode Tes    : %s\n", ALLOW_ANY_CARD ? "Semua Kartu Valid" : "Validasi Server/Whitelist");
   Serial.println("====================================================");
 
   // 2. Inisialisasi Sensor Pintu
   doorSensorInit();
 
-  // 3. Inisialisasi Push Button Exit
-  if (PIN_BTN >= 0) {
-    pinMode(PIN_BTN, INPUT_PULLUP);
-    Serial.printf("[Setup] ✅ Push Button exit aktif di GPIO%d\n", PIN_BTN);
+  // 3. Inisialisasi Kontak NO Break-Glass Darurat (untuk LOG saja — buka pintu via NC hardware)
+  if (PIN_EMERGENCY_BTN >= 0) {
+    pinMode(PIN_EMERGENCY_BTN, INPUT_PULLUP);
+    Serial.printf("[Setup] ✅ Monitoring break-glass darurat aktif di GPIO%d (log only)\n", PIN_EMERGENCY_BTN);
   }
 
-  // 3. Inisialisasi Wiegand Reader
+  // 4. Inisialisasi Wiegand Reader (Multi-Channel)
   wiegandInit();
   relaySetIgnore(1000); // Abaikan noise awal boot
-  wiegandFlush();
+  wiegandClearAll();
 
-  // 4. Inisialisasi Access Control Whitelist Lokal
+  // 5. Inisialisasi Access Control Whitelist Lokal
   accessControlInit();
 
-  // 5. Inisialisasi WiFi
+  // 6. Inisialisasi WiFi
   wifiInit();
 
-  // 6. Buat FreeRTOS Queue untuk Komunikasi Core 1 -> Core 0
+  // 7. Buat FreeRTOS Queue untuk Komunikasi Core 1 -> Core 0
   xTapQueue = xQueueCreate(TAP_QUEUE_SIZE, sizeof(TapEvent));
   if (xTapQueue == NULL) {
     Serial.println("[Setup] ❌ Gagal membuat FreeRTOS xTapQueue!");
   } else {
-    Serial.printf("[Setup] ✅ FreeRTOS xTapQueue siap (kapasitas %d)\n", TAP_QUEUE_SIZE);
+    Serial.printf("[Setup] ✅ FreeRTOS xTapQueue siap (kapasitas %d, %u byte/slot)\n",
+                  TAP_QUEUE_SIZE, (unsigned)sizeof(TapEvent));
   }
 
-  // 7. Jalankan Network Task di Core 0 (Background)
+  // 8. Jalankan Network Task di Core 0 (Background)
   xTaskCreatePinnedToCore(
     networkTask,
     "NetWorker",
@@ -132,16 +262,14 @@ void setup() {
     0                   // Pin ke Core 0!
   );
 
-  // 8. Inisialisasi Hardware Watchdog Timer (WDT) untuk Core 1
+  // 9. Inisialisasi Hardware Watchdog Timer (WDT) untuk Core 1
   initWatchdog();
 
-#if ENABLE_OTA
-  // 9. Inisialisasi ArduinoOTA (Wireless Upload)
-  setupOTA();
-#endif
+  // Catatan: ArduinoOTA diinisialisasi di networkTask (Core 0) SETELAH WiFi tersambung
+  // agar UDP & mDNS terikat dengan benar walaupun WiFi belum siap saat boot.
 
   Serial.println();
-  Serial.println(">> Sistem siap digunakan (Dual-Core aktif). Siap tap kartu / tombol <<");
+  Serial.println(">> Sistem siap digunakan (Dual-Core + Dual-RFID aktif). Siap tap kartu <<");
   Serial.println("====================================================");
   Serial.println();
 }
@@ -154,6 +282,23 @@ void loop() {
   // Feed Hardware Watchdog Timer (mencegah auto-reboot)
   esp_task_wdt_reset();
 
+#if ENABLE_OTA
+  // Pause aktivitas reader/HTTP di Core 1 selama OTA sedang menulis flash
+  if (otaInProgress) {
+    if (relayIsUnlocked()) {
+      relayLock();
+    }
+    wiegandDiscardRaw();
+    delay(10);
+    return;
+  }
+#endif
+
+  // 0. Amankan frame lengkap ke pending slot SEBELUM relay bisa berpindah
+  if (!relayIsIgnoring()) {
+    wiegandLatchAll();
+  }
+
   // 1. Auto-lock relay jika durasi unlock sudah habis (safe rollover)
   relayUpdate();
 
@@ -163,22 +308,29 @@ void loop() {
     Serial.println();
     Serial.println("─────────────────────────────────────────────");
     Serial.println("[Core 1] 🌐 REMOTE UNLOCK diterima dari Web Dashboard");
-    feedbackGranted();
+    if (!relayIsIgnoring()) {
+      wiegandLatchAll();
+    }
+    feedbackGranted(READER_IN);
     relayUnlockTimed(UNLOCK_MS);
     Serial.println("─────────────────────────────────────────────");
   }
 
-  // 2. Polling Push Button manual exit (Respons instan < 5 ms)
-  if (PIN_BTN >= 0) {
-    checkPushButton();
+  // 2. Monitoring kontak NO break-glass darurat (hanya mencatat log)
+  if (PIN_EMERGENCY_BTN >= 0) {
+    checkEmergencyButton();
   }
 
-  // 3. Laporan filter noise berkala
+  // 3. Laporan filter noise berkala per reader
   if (millis() - lastNoiseReport >= 5000) {
     lastNoiseReport = millis();
-    uint32_t rj = wiegandGetRejectedCount();
-    if (rj > 0) {
-      Serial.printf("[Wiegand Filter] ℹ️ %u pulsa noise berhasil dibuang\n", rj);
+    for (uint8_t i = 0; i < READER_COUNT; i++) {
+      ReaderId r = static_cast<ReaderId>(i);
+      uint32_t rj = wiegandGetRejectedCount(r);
+      if (rj > 0) {
+        Serial.printf("[Wiegand %s Filter] ℹ️ %u pulsa noise berhasil dibuang\n",
+                      readerToStr(r), (unsigned)rj);
+      }
     }
   }
 
@@ -192,85 +344,209 @@ void loop() {
                   ESP.getFreeHeap());
   }
 
-  // 5. Cek apakah relay sedang dalam periode ignore noise
+  // 5. Cek apakah relay sedang dalam periode ignore noise (buang raw ISR, pending aman)
   if (relayIsIgnoring()) {
-    wiegandFlush();
+    wiegandDiscardRaw();
     return;
   }
 
-  // 6. Pembacaan Kartu RFID Wiegand (Non-blocking)
-  String uidStr;
-  uint8_t bits = 0;
-  if (!wiegandCheckCard(uidStr, bits)) {
-    return;
+  // 6. Polling kedua reader secara bergantian (pending slot aman lintas ignore)
+  pollReader(READER_IN, DIR_IN);
+  if (ENABLE_EXIT_READER && !relayIsIgnoring()) {
+    pollReader(READER_OUT, DIR_OUT);
   }
-
-  // Anti double-tap (jeda antar pemindaian)
-  if (millis() - lastTapTime < ANTI_DOUBLE_TAP_MS) {
-    wiegandFlush();
-    return;
-  }
-  lastTapTime = millis();
-
-  // Eksekusi penanganan kartu
-  handleCardTap(uidStr.c_str(), bits);
-  wiegandFlush();
 }
 
 // ============================================
-//  HANDLE TAP (Core 1 — Local-First Validation)
+//  HELPERS — Waktu, Queue & Polling Reader
 // ============================================
 
-void handleCardTap(const char* uid, uint8_t bits) {
+uint32_t nowEpochOrZero() {
+  time_t t = time(nullptr);
+  return (t > (time_t)MIN_VALID_EPOCH) ? (uint32_t)t : 0;
+}
+
+void enqueueTapLog(const char* uid, const char* status, const char* reason,
+                   const char* accessLevel, Direction dir) {
+  TapEvent ev;
+  memset(&ev, 0, sizeof(ev));
+  ev.type = EVENT_TAP_LOG;
+  strncpy(ev.uid, uid ? uid : "", UID_MAX_LENGTH);
+  ev.uid[UID_MAX_LENGTH] = '\0';
+  strncpy(ev.status, status ? status : "denied", sizeof(ev.status) - 1);
+  ev.status[sizeof(ev.status) - 1] = '\0';
+  strncpy(ev.reason, reason ? reason : "", sizeof(ev.reason) - 1);
+  ev.reason[sizeof(ev.reason) - 1] = '\0';
+  strncpy(ev.accessLevel, accessLevel ? accessLevel : "", sizeof(ev.accessLevel) - 1);
+  ev.accessLevel[sizeof(ev.accessLevel) - 1] = '\0';
+  ev.direction = static_cast<uint8_t>(dir);
+  ev.tsEpoch   = nowEpochOrZero();
+  ev.tapMs     = millis();
+  ev.seq       = ++eventSeq;
+
+  if (xTapQueue) {
+    if (xQueueSend(xTapQueue, &ev, 0) != pdTRUE) {
+      Serial.println("[Core 1] ⚠️ xTapQueue penuh! Log tap dibuang");
+    }
+  }
+}
+
+void pollReader(ReaderId reader, Direction dir) {
+  if (!wiegandIsEnabled(reader)) return;
+
+  String uidStr;
+  uint8_t bits = 0;
+  if (!wiegandTakeCard(reader, uidStr, bits)) {
+    return;
+  }
+
+  unsigned long nowMs = millis();
+
+  // 1. Anti double-tap per reader
+  if (lastTapTime[reader] != 0 && (nowMs - lastTapTime[reader]) < ANTI_DOUBLE_TAP_MS) {
+    wiegandClearPending(reader);
+    return;
+  }
+
+  // 2. Dedupe cross-read antar reader (D8):
+  //    UID yang sama terbaca di reader lain dalam CROSS_READ_DEDUP_MS -> abaikan
+  if (lastCrossReader < READER_COUNT &&
+      lastCrossReader != static_cast<uint8_t>(reader) &&
+      strcasecmp(lastCrossUid, uidStr.c_str()) == 0 &&
+      (nowMs - lastCrossMs) < CROSS_READ_DEDUP_MS) {
+    Serial.printf("[Core 1] 🛡️ Cross-read dedupe: UID %s di Reader %s diabaikan (%lums setelah Reader %s)\n",
+                  uidStr.c_str(), readerToStr(reader),
+                  nowMs - lastCrossMs,
+                  readerToStr(static_cast<ReaderId>(lastCrossReader)));
+    wiegandClearPending(reader);
+    return;
+  }
+
+  lastTapTime[reader] = nowMs;
+  strncpy(lastCrossUid, uidStr.c_str(), UID_MAX_LENGTH);
+  lastCrossUid[UID_MAX_LENGTH] = '\0';
+  lastCrossMs     = nowMs;
+  lastCrossReader = static_cast<uint8_t>(reader);
+
+  handleCardTap(uidStr.c_str(), bits, dir, reader);
+}
+
+// ============================================
+//  HANDLE TAP (Core 1 — Dual-RFID IN / OUT)
+// ============================================
+
+void handleCardTap(const char* uid, uint8_t bits, Direction dir, ReaderId reader) {
   Serial.println();
   Serial.println("─────────────────────────────────────────────");
-  Serial.printf("[Core 1] 🪪 Kartu terdeteksi: %s (%u bit)\n", uid, bits);
+  Serial.printf("[Core 1] 🪪 Kartu terdeteksi di Reader %s (dir=%s): %s (%u bit)\n",
+                readerToStr(reader), dirToStr(dir), uid, bits);
 
   // Jika mode ALLOW_ANY_CARD aktif (testing)
   if (ALLOW_ANY_CARD) {
     Serial.println("[Core 1] 🔓 [MODE TES] Kartu diterima langsung!");
-    feedbackGranted();
+    if (!relayIsIgnoring()) wiegandLatchAll();
+    feedbackGranted(reader);
     relayUnlockTimed(UNLOCK_MS);
     Serial.println("─────────────────────────────────────────────");
     return;
   }
 
-  // Jika sedang dalam Mode Registrasi Kartu Baru
+  // Mode Registrasi Kartu Baru — HANYA lewat REGISTER_READER (D5: Reader OUT tetap normal!)
   if (registerMode) {
-    Serial.println("[Core 1] 📋 Mode Registrasi aktif — Antrekan UID ke Core 0...");
-    feedbackGranted();
+    if (reader == REGISTER_READER) {
+      Serial.printf("[Core 1] 📋 Mode Registrasi aktif (Reader %s) — Antrekan UID ke Core 0...\n",
+                    readerToStr(reader));
+      feedbackGranted(reader);
 
-    TapEvent ev;
-    ev.type = EVENT_REGISTER_SCAN;
-    strncpy(ev.uid, uid, UID_MAX_LENGTH);
-    ev.uid[UID_MAX_LENGTH] = '\0';
-    ev.status[0] = '\0';
-    ev.reason[0] = '\0';
-    ev.accessLevel[0] = '\0';
+      TapEvent ev;
+      memset(&ev, 0, sizeof(ev));
+      ev.type = EVENT_REGISTER_SCAN;
+      strncpy(ev.uid, uid, UID_MAX_LENGTH);
+      ev.uid[UID_MAX_LENGTH] = '\0';
 
-    if (xTapQueue) {
-      xQueueSend(xTapQueue, &ev, 0);
+      if (xTapQueue) {
+        xQueueSend(xTapQueue, &ev, 0);
+      }
+      Serial.println("─────────────────────────────────────────────");
+      return;
+    } else {
+      Serial.printf("[Core 1] ℹ️ Mode registrasi aktif, tap di Reader %s tetap diproses normal (keselamatan)\n",
+                    readerToStr(reader));
     }
+  }
+
+  // ══════════════════════════════════════════════
+  //  ARAH KELUAR — LOCAL-FIRST (D7: pintu langsung terbuka tanpa tunggu HTTP)
+  // ══════════════════════════════════════════════
+  if (dir == DIR_OUT && EXIT_LOCAL_FIRST) {
+    Serial.println("[Core 1] ⚡ Reader KELUAR (Local-First) — Validasi whitelist lokal...");
+    AccessResult localRes;
+    char localLvl[12] = {0};
+    bool localGranted = accessControlValidate(uid, DIR_OUT, localRes, localLvl, sizeof(localLvl));
+
+    if (localGranted) {
+      Serial.printf("[Core 1] ✅ LOCAL EXIT GRANTED (Level: %s) — Pintu dibuka instan!\n", localLvl);
+      if (!relayIsIgnoring()) wiegandLatchAll();
+      feedbackGranted(reader);
+      relayUnlockTimed(UNLOCK_MS);
+      enqueueTapLog(uid, "granted", "", localLvl, DIR_OUT);
+      Serial.println("─────────────────────────────────────────────");
+      Serial.println();
+      return;
+    }
+
+    // Lokal menolak (bisa jadi kartu aktif milik pintu lain -> kasus D2 no_door_access)
+    // Tanyakan ke server jika online; server mengizinkan kartu terdaftar+aktif keluar
+    if (serverAvailable && wifiIsConnected()) {
+      Serial.println("[Core 1] 🌐 Lokal menolak keluar — Verifikasi ke server (cek kasus D2)...");
+      TapResponse resp = apiSendTap(uid, DIR_OUT);
+
+      if (resp.success) {
+        if (strcmp(resp.action, "grant") == 0) {
+          Serial.printf("[Core 1] ✅ SERVER EXIT GRANTED (Pemegang: %s)\n", resp.cardHolder);
+          if (!relayIsIgnoring()) wiegandLatchAll();
+          feedbackGranted(reader);
+          relayUnlockTimed(UNLOCK_MS);
+        } else {
+          Serial.printf("[Core 1] ❌ SERVER EXIT DENIED: %s (Pemegang: %s)\n", resp.reason, resp.cardHolder);
+          feedbackDenied(reader);
+        }
+        Serial.println("─────────────────────────────────────────────");
+        Serial.println();
+        return;
+      } else {
+        Serial.println("[Core 1] ⚠️ Server tidak merespons, gunakan hasil penolakan lokal.");
+        serverAvailable = false;
+      }
+    }
+
+    // Offline & lokal menolak
+    Serial.printf("[Core 1] %s (Level: %s)\n", accessResultToString(localRes), localLvl);
+    feedbackDenied(reader);
+    enqueueTapLog(uid, "denied", accessResultToReason(localRes), localLvl, DIR_OUT);
     Serial.println("─────────────────────────────────────────────");
+    Serial.println();
     return;
   }
 
   // ══════════════════════════════════════════════
-  //  VALIDASI: Online -> Realtime Server, Offline -> Whitelist Lokal
+  //  ARAH MASUK (atau KELUAR jika EXIT_LOCAL_FIRST=false)
+  //  Online -> Realtime Server, Offline -> Whitelist Lokal
   // ══════════════════════════════════════════════
-
   if (serverAvailable && wifiIsConnected()) {
     Serial.println("[Core 1] 🌐 ESP32 Online — Mengirim tap ke server untuk validasi realtime...");
-    TapResponse resp = apiSendTap(uid);
+    TapResponse resp = apiSendTap(uid, dir);
 
     if (resp.success) {
       if (strcmp(resp.action, "grant") == 0) {
         Serial.printf("[Core 1] ✅ SERVER GRANTED (Pemegang: %s)\n", resp.cardHolder);
-        feedbackGranted();
+        // Amankan tap reader lain yang mungkin masuk selama menunggu HTTP sebelum relay berpindah
+        if (!relayIsIgnoring()) wiegandLatchAll();
+        feedbackGranted(reader);
         relayUnlockTimed(UNLOCK_MS);
       } else {
         Serial.printf("[Core 1] ❌ SERVER DENIED: %s (Pemegang: %s)\n", resp.reason, resp.cardHolder);
-        feedbackDenied();
+        feedbackDenied(reader);
       }
       // Server sudah memvalidasi, mencatat log ke DB, dan broadcast ke web secara realtime
       Serial.println("─────────────────────────────────────────────");
@@ -287,91 +563,56 @@ void handleCardTap(const char* uid, uint8_t bits) {
   Serial.println("[Core 1] 📴 Mode Offline — Validasi lokal terhadap whitelist internal RAM...");
   AccessResult result;
   char accessLevel[12] = {0};
-  bool granted = accessControlValidate(uid, result, accessLevel, sizeof(accessLevel));
+  bool granted = accessControlValidate(uid, dir, result, accessLevel, sizeof(accessLevel));
 
   Serial.printf("[Core 1] %s (Level: %s)\n", accessResultToString(result), accessLevel);
 
   if (granted) {
-    feedbackGranted();
+    if (!relayIsIgnoring()) wiegandLatchAll();
+    feedbackGranted(reader);
     relayUnlockTimed(UNLOCK_MS);
   } else {
-    feedbackDenied();
+    feedbackDenied(reader);
   }
 
   // Kirim event ke antrean Core 0 untuk dilaporkan ke database server saat koneksi kembali
-  TapEvent ev;
-  ev.type = EVENT_TAP_LOG;
-  strncpy(ev.uid, uid, UID_MAX_LENGTH);
-  ev.uid[UID_MAX_LENGTH] = '\0';
-  strncpy(ev.status, granted ? "granted" : "denied", sizeof(ev.status) - 1);
-  ev.status[sizeof(ev.status) - 1] = '\0';
-  strncpy(ev.reason, accessResultToReason(result), sizeof(ev.reason) - 1);
-  ev.reason[sizeof(ev.reason) - 1] = '\0';
-  strncpy(ev.accessLevel, accessLevel, sizeof(ev.accessLevel) - 1);
-  ev.accessLevel[sizeof(ev.accessLevel) - 1] = '\0';
-
-  if (xTapQueue) {
-    if (xQueueSend(xTapQueue, &ev, 0) != pdTRUE) {
-      Serial.println("[Core 1] ⚠️ xTapQueue penuh! Log tap dibuang");
-    }
-  }
+  enqueueTapLog(uid, granted ? "granted" : "denied", accessResultToReason(result), accessLevel, dir);
 
   Serial.println("─────────────────────────────────────────────");
   Serial.println();
 }
 
 // ============================================
-//  PUSH BUTTON (Core 1 — Manual Exit Button)
+//  BREAK-GLASS DARURAT (Core 1 — Log Only)
 // ============================================
+// Kontak NC break-glass memutus power +12V dropbolt langsung secara hardware.
+// Kontak NO ke PIN_EMERGENCY_BTN hanya digunakan untuk mencatat log ke server.
 
-void checkPushButton() {
+void checkEmergencyButton() {
   static bool lastRead  = HIGH;
   static bool stableBtn = HIGH;
   static unsigned long tChange = 0;
 
-  bool r = digitalRead(PIN_BTN);
+  bool r = digitalRead(PIN_EMERGENCY_BTN);
   if (r != lastRead) {
     lastRead = r;
     tChange  = millis();
   }
 
-  // Debounce stabil
+  // Debounce stabil (edge HIGH -> LOW mencatat tepat 1 log walau break-glass mengunci)
   if (millis() - tChange > BTN_DEBOUNCE_MS && r != stableBtn) {
     stableBtn = r;
 
-    // Saat tombol ditekan (LOW) dan relay sedang tidak unlock & tidak dalam ignore noise
-    if (stableBtn == LOW && !relayIsUnlocked() && !relayIsIgnoring()) {
-      handleManualUnlock();
+    if (stableBtn == LOW) {
+      Serial.println();
+      Serial.println("─────────────────────────────────────────────");
+      Serial.printf("[Core 1] 🚨 BREAK-GLASS DARURAT aktif (GPIO%d) — Mencatat log manual_unlock (dir=out)\n",
+                    PIN_EMERGENCY_BTN);
+      enqueueTapLog("BUTTON", "granted", "manual_unlock", "physical", DIR_OUT);
+      Serial.println("─────────────────────────────────────────────");
+      Serial.println();
     }
   }
-}
-
-void handleManualUnlock() {
-  Serial.println();
-  Serial.println("─────────────────────────────────────────────");
-  Serial.println("[Core 1] 🔘 Push Button ditekan — BUKA PINTU MANUAL");
-
-  feedbackGranted();
-  relayUnlockTimed(UNLOCK_MS);
-
-  // Antrekan log tombol ke Core 0
-  TapEvent ev;
-  ev.type = EVENT_TAP_LOG;
-  strncpy(ev.uid, "BUTTON", sizeof(ev.uid) - 1);
-  ev.uid[sizeof(ev.uid) - 1] = '\0';
-  strncpy(ev.status, "granted", sizeof(ev.status) - 1);
-  ev.status[sizeof(ev.status) - 1] = '\0';
-  strncpy(ev.reason, "manual_unlock", sizeof(ev.reason) - 1);
-  ev.reason[sizeof(ev.reason) - 1] = '\0';
-  strncpy(ev.accessLevel, "physical", sizeof(ev.accessLevel) - 1);
-  ev.accessLevel[sizeof(ev.accessLevel) - 1] = '\0';
-
-  if (xTapQueue) {
-    xQueueSend(xTapQueue, &ev, 0);
-  }
-
-  Serial.println("─────────────────────────────────────────────");
-  Serial.println();
 }
 
 // ============================================
@@ -385,15 +626,27 @@ void networkTask(void *pvParameters) {
   unsigned long lastWhitelistSync = 0;
   unsigned long lastModeCheck     = 0;
   bool wasOnline                  = false;
+  bool otaStarted                 = false;
   bool lastReportedUnlocked       = (strcmp(doorGetPhysicalState(), "unlocked") == 0);
+
+  // Helper lokal untuk kirim heartbeat lengkap dengan status reader keluar
+  auto sendHeartbeatWithReaders = [](char* verBuf, size_t verLen) -> bool {
+    bool exitActive = wiegandIsEnabled(READER_OUT);
+    int32_t exitIdle = exitActive ? (int32_t)wiegandGetLastFrameAgeSec(READER_OUT) : -1;
+    return apiSendHeartbeat(doorGetPhysicalState(), verBuf, verLen, exitActive, exitIdle);
+  };
 
   // Coba koneksi awal saat boot
   wifiConnect();
   if (wifiIsConnected()) {
     wasOnline = true;
     serverAvailable = true;
+#if ENABLE_OTA
+    setupOTA();
+    otaStarted = true;
+#endif
     char serverWlVer[16] = {0};
-    bool hbOk = apiSendHeartbeat(doorGetPhysicalState(), serverWlVer, sizeof(serverWlVer));
+    bool hbOk = sendHeartbeatWithReaders(serverWlVer, sizeof(serverWlVer));
     serverAvailable = hbOk;
     if (hbOk) {
       if (accessControlGetVersion()[0] == '\0' || accessControlNeedsSync(serverWlVer)) {
@@ -417,15 +670,26 @@ void networkTask(void *pvParameters) {
     wifiReconnectIfNeeded();
     bool online = wifiIsConnected();
 
+#if ENABLE_OTA
+    // Inisialisasi OTA sekali begitu WiFi pertama kali tersambung
+    if (online && !otaStarted) {
+      setupOTA();
+      otaStarted = true;
+    }
+#endif
+
     // 2. Deteksi transisi Offline -> Online (Pemicu Sinkronisasi Instan jika ada perubahan)
     if (!wasOnline && online) {
       Serial.println();
-      Serial.println("[Core 0] 🔄 Koneksi server pulih! Mengecek versi whitelist...");
+      Serial.println("[Core 0] 🔄 Koneksi server pulih! Mengecek NTP & versi whitelist...");
       wasOnline = true;
       lastHeartbeat = millis();
       lastWhitelistSync = millis();
+      if (!ntpIsSynced()) {
+        ntpSync();
+      }
       char serverWlVer[16] = {0};
-      bool hbOk = apiSendHeartbeat(doorGetPhysicalState(), serverWlVer, sizeof(serverWlVer));
+      bool hbOk = sendHeartbeatWithReaders(serverWlVer, sizeof(serverWlVer));
       serverAvailable = hbOk;
       if (hbOk && (accessControlGetVersion()[0] == '\0' || accessControlNeedsSync(serverWlVer))) {
         apiSyncWhitelist();
@@ -454,6 +718,9 @@ void networkTask(void *pvParameters) {
         break;
       }
 
+      // Feed WDT saat menguras antrean offline panjang (hingga 64 event)
+      esp_task_wdt_reset();
+
       bool success = false;
       if (ev.type == EVENT_REGISTER_SCAN) {
         success = apiSendRegisterScan(ev.uid);
@@ -462,7 +729,14 @@ void networkTask(void *pvParameters) {
           Serial.println("[Core 0] ✅ Register scan terkirim ke dashboard web");
         }
       } else if (ev.type == EVENT_TAP_LOG) {
-        success = apiSendTapLog(ev.uid, ev.status, ev.reason, ev.accessLevel);
+        uint32_t ageSec = (uint32_t)((millis() - ev.tapMs) / 1000UL);
+        char eventId[40];
+        snprintf(eventId, sizeof(eventId), "%s-%s-%lu", ESP_ID, bootTag, (unsigned long)ev.seq);
+        success = apiSendTapLog(
+          ev.uid, ev.status, ev.reason, ev.accessLevel,
+          static_cast<Direction>(ev.direction),
+          ev.tsEpoch, ageSec, eventId
+        );
       }
 
       if (success) {
@@ -486,7 +760,8 @@ void networkTask(void *pvParameters) {
           Serial.println();
           Serial.println("╔═══════════════════════════════════════════╗");
           Serial.println("║  📋 MODE REGISTRASI AKTIF DARI WEB         ║");
-          Serial.println("║  Tap kartu baru untuk didaftarkan...       ║");
+          Serial.printf ("║  Tap kartu baru di Reader %-3s...           ║\n", readerToStr(REGISTER_READER));
+          Serial.println("║  (Reader KELUAR tetap berfungsi normal)    ║");
           Serial.println("╚═══════════════════════════════════════════╝");
         } else if (strcmp(modeStr, "normal") == 0 && registerMode) {
           registerMode = false;
@@ -508,7 +783,7 @@ void networkTask(void *pvParameters) {
     if (online && (millis() - lastHeartbeat >= HEARTBEAT_INTERVAL_MS)) {
       lastHeartbeat = millis();
       char serverWlVer[16] = {0};
-      bool ok = apiSendHeartbeat(doorGetPhysicalState(), serverWlVer, sizeof(serverWlVer));
+      bool ok = sendHeartbeatWithReaders(serverWlVer, sizeof(serverWlVer));
       serverAvailable = ok;
 
       // Unduh whitelist HANYA jika ada perubahan data di server (hemat RAM/jaringan/NVS Flash)
@@ -527,9 +802,9 @@ void networkTask(void *pvParameters) {
       apiSyncWhitelist();
     }
 
-    // 7. Handle OTA (Wireless Upload) jika terhubung ke WiFi
+    // 7. Handle OTA (Wireless Upload) jika terhubung ke WiFi & OTA sudah siap
 #if ENABLE_OTA
-    if (online) {
+    if (online && otaStarted) {
       ArduinoOTA.handle();
     }
 #endif
@@ -573,15 +848,18 @@ void initWatchdog() {
 
 #if ENABLE_OTA
 void setupOTA() {
+  const char* otaHost = (strlen(OTA_HOSTNAME_CUSTOM) > 0) ? OTA_HOSTNAME_CUSTOM : ESP_ID;
+
   ArduinoOTA.setPort(OTA_PORT);
-  ArduinoOTA.setHostname(OTA_HOSTNAME);
+  ArduinoOTA.setHostname(otaHost);
   if (strlen(OTA_PASSWORD) > 0) {
     ArduinoOTA.setPassword(OTA_PASSWORD);
   }
 
   ArduinoOTA.onStart([]() {
+    otaInProgress = true; // Minta Core 1 mengunci relay & berhenti baca reader/HTTP
+    delay(25);            // Beri kesempatan Core 1 mengunci pintu sebelum flash ditulis
     Serial.println("[OTA] 🚀 Menerima pembaruan firmware nirkabel...");
-    relayLock(); // Kunci pintu demi keamanan saat flashing
   });
 
   ArduinoOTA.onEnd([]() {
@@ -589,11 +867,13 @@ void setupOTA() {
   });
 
   ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
-    esp_task_wdt_reset(); // Feed watchdog agar tidak memotong proses flashing
-    Serial.printf("[OTA] Flashing: %u%%\r", (progress / (total / 100)));
+    esp_task_wdt_reset(); // Feed watchdog Core 0 agar tidak memotong proses flashing
+    unsigned int pct = (total > 0) ? (progress * 100U / total) : 0;
+    Serial.printf("[OTA] Flashing: %u%%\r", pct);
   });
 
   ArduinoOTA.onError([](ota_error_t error) {
+    otaInProgress = false; // Kembalikan operasi normal Core 1 jika OTA gagal
     Serial.printf("[OTA] ❌ Error[%u]: ", error);
     if (error == OTA_AUTH_ERROR) Serial.println("Auth Failed (Password salah)");
     else if (error == OTA_BEGIN_ERROR) Serial.println("Begin Failed");
@@ -603,37 +883,54 @@ void setupOTA() {
   });
 
   ArduinoOTA.begin();
-  Serial.printf("[OTA] ✅ Siap menerima upload wireless (mDNS: %s.local, Port %d)\n",
-                OTA_HOSTNAME, OTA_PORT);
+  Serial.printf("[OTA] ✅ Siap menerima upload wireless (mDNS: %s.local | IP: %s | Port %d)\n",
+                otaHost, wifiGetIP().c_str(), OTA_PORT);
 }
 #endif
 
 // ============================================
-//  FEEDBACK AUDIO / VISUAL
+//  FEEDBACK AUDIO / VISUAL (Per Reader)
 // ============================================
 
-void feedbackGranted() {
-  if (RFID_LED_PIN >= 0) {
-    digitalWrite(RFID_LED_PIN, LOW); // LED ON
+static void _getFeedbackPins(ReaderId reader, int8_t &ledPin, int8_t &buzPin) {
+  bool useOut = (reader == READER_OUT);
+  if (SWAP_READERS && ENABLE_EXIT_READER) {
+    useOut = !useOut;
   }
-  if (RFID_BUZZER_PIN >= 0) {
-    digitalWrite(RFID_BUZZER_PIN, LOW);
+  ledPin = useOut ? RFID_OUT_LED_PIN : RFID_IN_LED_PIN;
+  buzPin = useOut ? RFID_OUT_BUZZER_PIN : RFID_IN_BUZZER_PIN;
+}
+
+void feedbackGranted(ReaderId reader) {
+  int8_t ledPin = -1, buzPin = -1;
+  _getFeedbackPins(reader, ledPin, buzPin);
+
+  if (ledPin >= 0) {
+    digitalWrite(ledPin, LOW); // LED ON
+  }
+  if (buzPin >= 0) {
+    digitalWrite(buzPin, LOW);
     delay(150);
-    digitalWrite(RFID_BUZZER_PIN, HIGH);
+    digitalWrite(buzPin, HIGH);
   }
-  if (RFID_LED_PIN >= 0) {
+  if (ledPin >= 0) {
     delay(200);
-    digitalWrite(RFID_LED_PIN, HIGH); // LED OFF
+    digitalWrite(ledPin, HIGH); // LED OFF
   }
 }
 
-void feedbackDenied() {
-  if (RFID_BUZZER_PIN >= 0) {
+void feedbackDenied(ReaderId reader) {
+  int8_t ledPin = -1, buzPin = -1;
+  _getFeedbackPins(reader, ledPin, buzPin);
+
+  if (buzPin >= 0) {
     for (int i = 0; i < 3; i++) {
-      digitalWrite(RFID_BUZZER_PIN, LOW);
+      digitalWrite(buzPin, LOW);
       delay(80);
-      digitalWrite(RFID_BUZZER_PIN, HIGH);
+      digitalWrite(buzPin, HIGH);
       delay(80);
     }
   }
 }
+
+#endif // WIEGAND_SERIAL_TEST_ONLY

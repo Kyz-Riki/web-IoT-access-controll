@@ -17,13 +17,13 @@
         }
         .animate-fadeIn { animation: fadeIn 0.25s ease-out; }
         button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .badge-dir-in { background-color: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+        .badge-dir-out { background-color: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+        .badge-dir-remote { background-color: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+        .badge-dir-none { background-color: #f3f4f6; color: #6b7280; border-color: #e5e7eb; }
     </style>
 
-    <script>
-        (function() {
-            if (!localStorage.getItem('access_token')) window.location.href = '/login';
-        })();
-    </script>
+    <script src="/static/js/auth-guard.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -119,6 +119,16 @@
                     </div>
 
                     <div class="w-full sm:w-auto">
+                        <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Arah</label>
+                        <select x-model="filterDirection" @change="onFilterChange()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto bg-white">
+                            <option value="">Semua Arah</option>
+                            <option value="in">Masuk (IN)</option>
+                            <option value="out">Keluar (OUT)</option>
+                            <option value="none">Remote / Tanpa Arah</option>
+                        </select>
+                    </div>
+
+                    <div class="w-full sm:w-auto">
                         <label class="block text-xs font-semibold text-gray-500 mb-1 uppercase tracking-wider">Dari Tanggal</label>
                         <input type="date" x-model="dateFrom" @change="onFilterChange()" class="border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 w-full sm:w-auto text-gray-600">
                     </div>
@@ -156,12 +166,13 @@
                                     <input type="checkbox" :checked="isAllPageSelected()" @change="toggleSelectAllPage($event.target.checked)"
                                            class="rounded text-blue-600" title="Pilih semua di halaman ini">
                                 </th>
-                                <th :style="canDeleteLogs() ? 'width: 15%;' : 'width: 17%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Waktu</th>
-                                <th :style="canDeleteLogs() ? 'width: 11%;' : 'width: 12%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">UID</th>
-                                <th :style="canDeleteLogs() ? 'width: 24%;' : 'width: 27%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Nama Karyawan &amp; Divisi</th>
-                                <th :style="canDeleteLogs() ? 'width: 15%;' : 'width: 17%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Level Akses</th>
-                                <th :style="canDeleteLogs() ? 'width: 12%;' : 'width: 13%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Pintu</th>
-                                <th :style="canDeleteLogs() ? 'width: 13%;' : 'width: 14%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Status</th>
+                                <th :style="canDeleteLogs() ? 'width: 14%;' : 'width: 16%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Waktu</th>
+                                <th :style="canDeleteLogs() ? 'width: 10%;' : 'width: 11%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">UID</th>
+                                <th :style="canDeleteLogs() ? 'width: 21%;' : 'width: 25%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Nama Karyawan &amp; Divisi</th>
+                                <th :style="canDeleteLogs() ? 'width: 12%;' : 'width: 14%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Level Akses</th>
+                                <th :style="canDeleteLogs() ? 'width: 11%;' : 'width: 12%;'" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Pintu</th>
+                                <th style="width: 10%;" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Arah</th>
+                                <th style="width: 12%;" class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Status</th>
                                 <th x-show="canDeleteLogs()" style="display: none; width: 6%;" class="px-2 py-2.5 text-center text-xs font-semibold text-gray-500 uppercase tracking-wider border-b border-gray-200">Aksi</th>
                             </tr>
                         </thead>
@@ -173,7 +184,13 @@
                                                class="rounded text-blue-600">
                                     </td>
                                     <td class="px-3 py-2.5 text-xs text-gray-600">
-                                        <div class="truncate" :title="formatDateTime(log.timestamp)" x-text="formatDateTime(log.timestamp)"></div>
+                                        <div class="truncate" :title="formatTimeTooltip(log)" x-text="formatDateTime(log.timestamp)"></div>
+                                        <div x-show="isLateLog(log)" class="mt-0.5">
+                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-yellow-50 text-yellow-700 border border-yellow-200" style="font-size: 10px;" :title="'Diterima server: ' + formatDateTime(log.received_at)">
+                                                <i class="fas fa-history"></i>
+                                                <span>Offline</span>
+                                            </span>
+                                        </div>
                                     </td>
                                     <td class="px-3 py-2.5 text-xs font-mono text-gray-500 bg-gray-50">
                                         <div class="truncate" :title="log.uid" x-text="log.uid"></div>
@@ -189,6 +206,21 @@
                                     </td>
                                     <td class="px-3 py-2.5 text-xs text-gray-600">
                                         <div class="truncate" :title="log.door_name" x-text="log.door_name"></div>
+                                    </td>
+                                    <td class="px-3 py-2.5">
+                                        <span x-show="log.direction === 'in'" class="badge-dir-in px-2 py-0.5 inline-flex items-center gap-1 text-xs font-semibold rounded border">
+                                            <i class="fas fa-sign-in-alt"></i>
+                                            <span>MASUK</span>
+                                        </span>
+                                        <span x-show="log.direction === 'out'" class="badge-dir-out px-2 py-0.5 inline-flex items-center gap-1 text-xs font-semibold rounded border">
+                                            <i class="fas fa-sign-out-alt"></i>
+                                            <span>KELUAR</span>
+                                        </span>
+                                        <span x-show="log.direction !== 'in' && log.direction !== 'out' && isRemoteLog(log)" class="badge-dir-remote px-2 py-0.5 inline-flex items-center gap-1 text-xs font-semibold rounded border">
+                                            <i class="fas fa-globe"></i>
+                                            <span>REMOTE</span>
+                                        </span>
+                                        <span x-show="log.direction !== 'in' && log.direction !== 'out' && !isRemoteLog(log)" class="badge-dir-none px-2 py-0.5 inline-flex items-center text-xs font-medium rounded border">-</span>
                                     </td>
                                     <td class="px-3 py-2.5">
                                         <span class="px-2 py-0.5 inline-flex items-center text-xs font-semibold rounded border"
@@ -208,7 +240,7 @@
                                 </tr>
                             </template>
                             <tr x-show="logs.length === 0">
-                                <td :colspan="canDeleteLogs() ? 8 : 6" class="px-6 py-10 text-center text-gray-500 text-sm">
+                                <td :colspan="canDeleteLogs() ? 9 : 7" class="px-6 py-10 text-center text-gray-500 text-sm">
                                     <i class="fas fa-search text-4xl mb-3 text-gray-300 block"></i>
                                     Tidak ada data log yang sesuai dengan filter.
                                 </td>
@@ -379,6 +411,7 @@
                 search: '',
                 filterDoorId: '',
                 filterStatus: '',
+                filterDirection: '',
                 dateFrom: '',
                 dateTo: '',
                 page: 1,
@@ -431,6 +464,7 @@
                     if (this.search) q += `&search=${encodeURIComponent(this.search)}`;
                     if (this.filterDoorId) q += `&door_id=${encodeURIComponent(this.filterDoorId)}`;
                     if (this.filterStatus) q += `&status=${encodeURIComponent(this.filterStatus)}`;
+                    if (this.filterDirection) q += `&direction=${encodeURIComponent(this.filterDirection)}`;
                     if (this.dateFrom) q += `&date_from=${encodeURIComponent(this.dateFrom)}`;
                     if (this.dateTo) q += `&date_to=${encodeURIComponent(this.dateTo)}`;
                     return q;
@@ -575,6 +609,7 @@
                         (this.search && this.search.trim()) ||
                         this.filterDoorId ||
                         this.filterStatus ||
+                        this.filterDirection ||
                         this.dateFrom ||
                         this.dateTo
                     );
@@ -588,6 +623,10 @@
                         parts.push(`Pintu: ${d ? d.name : ('#' + this.filterDoorId)}`);
                     }
                     if (this.filterStatus) parts.push(`Status: ${this.filterStatus.toUpperCase()}`);
+                    if (this.filterDirection) {
+                        const dirMap = { in: 'MASUK', out: 'KELUAR', none: 'Remote / Tanpa Arah' };
+                        parts.push(`Arah: ${dirMap[this.filterDirection] || this.filterDirection}`);
+                    }
                     if (this.dateFrom) parts.push(`Dari: ${this.dateFrom}`);
                     if (this.dateTo) parts.push(`Sampai: ${this.dateTo}`);
                     if (!parts.length) return 'Belum ada filter aktif — pasang minimal 1 filter di halaman utama untuk memakai mode ini.';
@@ -613,6 +652,7 @@
                         if (this.search && this.search.trim()) p.search = this.search.trim();
                         if (this.filterDoorId) p.door_id = parseInt(this.filterDoorId, 10);
                         if (this.filterStatus) p.status = this.filterStatus;
+                        if (this.filterDirection) p.direction = this.filterDirection;
                         if (this.dateFrom) p.date_from = this.dateFrom;
                         if (this.dateTo) p.date_to = this.dateTo;
                     } else if (this.purgeForm.mode === 'older_than_days') {
@@ -718,6 +758,7 @@
                     if (this.search) q += `&search=${encodeURIComponent(this.search)}`;
                     if (this.filterDoorId) q += `&door_id=${encodeURIComponent(this.filterDoorId)}`;
                     if (this.filterStatus) q += `&status=${encodeURIComponent(this.filterStatus)}`;
+                    if (this.filterDirection) q += `&direction=${encodeURIComponent(this.filterDirection)}`;
 
                     try {
                         const res = await fetch(`/api/logs/export${q}`, { headers: this.getHeaders() });
@@ -742,9 +783,38 @@
                     }
                 },
 
+                isRemoteLog(log) {
+                    if (!log) return false;
+                    return String(log.uid || '').toUpperCase() === 'REMOTE' ||
+                           String(log.denied_reason || log.reason || '').toLowerCase() === 'remote_unlock';
+                },
+
+                parseServerDate(str) {
+                    if (!str) return null;
+                    const normalized = String(str).includes('T') ? String(str) : String(str).replace(' ', 'T');
+                    const d = new Date(normalized);
+                    return Number.isNaN(d.getTime()) ? null : d;
+                },
+
+                isLateLog(log) {
+                    if (!log || !log.timestamp || !log.received_at) return false;
+                    const tTap = this.parseServerDate(log.timestamp);
+                    const tRecv = this.parseServerDate(log.received_at);
+                    if (!tTap || !tRecv) return false;
+                    return (tRecv.getTime() - tTap.getTime()) > 60000;
+                },
+
+                formatTimeTooltip(log) {
+                    const base = this.formatDateTime(log && log.timestamp);
+                    if (this.isLateLog(log)) {
+                        return `${base} — Diterima server: ${this.formatDateTime(log.received_at)}`;
+                    }
+                    return base;
+                },
+
                 formatDateTime(isoString) {
-                    if (!isoString) return '-';
-                    const d = new Date(isoString);
+                    const d = this.parseServerDate(isoString);
+                    if (!d) return '-';
                     return d.toLocaleString('id-ID', { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second:'2-digit' });
                 },
 
@@ -755,6 +825,8 @@
                         'unregistered': 'Kartu tidak terdaftar',
                         'blocked': 'Kartu telah diblokir',
                         'out_of_schedule': 'Di luar jadwal akses',
+                        'remote_unlock': 'Remote Web',
+                        'manual_unlock': 'Tombol Keluar',
                         'server_error': 'Kesalahan validasi server'
                     };
                     return map[reason] || reason;

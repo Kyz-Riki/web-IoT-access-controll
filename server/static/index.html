@@ -12,13 +12,17 @@
     <style>
         body { font-family: 'Open Sans', sans-serif; }
         button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .badge-dir-in { background-color: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+        .badge-dir-out { background-color: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+        .badge-dir-remote { background-color: #eef2ff; color: #4338ca; border-color: #c7d2fe; }
+        .badge-dir-none { background-color: #f3f4f6; color: #6b7280; border-color: #e5e7eb; }
+        .stat-icon-in { background-color: #d1fae5; color: #059669; }
+        .stat-text-in { color: #059669; }
+        .stat-icon-out { background-color: #ffedd5; color: #ea580c; }
+        .stat-text-out { color: #ea580c; }
     </style>
 
-    <script>
-        (function() {
-            if (!localStorage.getItem('access_token')) window.location.href = '/login';
-        })();
-    </script>
+    <script src="/static/js/auth-guard.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -84,9 +88,9 @@
                 </div>
 
                 <!-- Stats Overview -->
-                <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+                <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     <!-- Total Tap -->
-                    <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex items-center">
+                    <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex items-center">
                         <div class="p-3 rounded-lg bg-blue-100 mr-4">
                             <i class="fas fa-fingerprint text-blue-600 w-6 h-6 flex justify-center items-center text-xl"></i>
                         </div>
@@ -95,8 +99,28 @@
                             <h3 class="text-2xl font-bold text-gray-900" x-text="stats.total_taps_today">0</h3>
                         </div>
                     </div>
+                    <!-- Masuk Hari Ini -->
+                    <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex items-center">
+                        <div class="p-3 rounded-lg stat-icon-in mr-4">
+                            <i class="fas fa-sign-in-alt w-6 h-6 flex justify-center items-center text-xl"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-medium text-gray-500">Masuk Hari Ini</p>
+                            <h3 class="text-2xl font-bold stat-text-in" x-text="stats.entries_today">0</h3>
+                        </div>
+                    </div>
+                    <!-- Keluar Hari Ini -->
+                    <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex items-center">
+                        <div class="p-3 rounded-lg stat-icon-out mr-4">
+                            <i class="fas fa-sign-out-alt w-6 h-6 flex justify-center items-center text-xl"></i>
+                        </div>
+                        <div>
+                            <p class="text-sm font-medium text-gray-500">Keluar Hari Ini</p>
+                            <h3 class="text-2xl font-bold stat-text-out" x-text="stats.exits_today">0</h3>
+                        </div>
+                    </div>
                     <!-- Granted -->
-                    <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex items-center">
+                    <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex items-center">
                         <div class="p-3 rounded-lg bg-green-100 mr-4">
                             <i class="fas fa-check-circle text-green-600 w-6 h-6 flex justify-center items-center text-xl"></i>
                         </div>
@@ -106,7 +130,7 @@
                         </div>
                     </div>
                     <!-- Denied -->
-                    <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex items-center">
+                    <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex items-center">
                         <div class="p-3 rounded-lg bg-red-100 mr-4">
                             <i class="fas fa-times-circle text-red-600 w-6 h-6 flex justify-center items-center text-xl"></i>
                         </div>
@@ -116,7 +140,7 @@
                         </div>
                     </div>
                     <!-- Kartu Aktif -->
-                    <div class="bg-white p-6 rounded-xl border border-gray-200 shadow-sm flex items-center">
+                    <div class="bg-white p-5 rounded-xl border border-gray-200 shadow-sm flex items-center">
                         <div class="p-3 rounded-lg bg-yellow-100 mr-4">
                             <i class="fas fa-id-badge text-yellow-600 w-6 h-6 flex justify-center items-center text-xl"></i>
                         </div>
@@ -190,8 +214,21 @@
                                             </span>
                                             <span class="text-gray-600 font-medium" x-text="(door.allowed_cards_count || 0) + ' berakses'"></span>
                                         </p> -->
-                                        <p class="flex items-center gap-2"><i class="fas fa-wifi w-3"></i> <span x-text="door.wifi_rssi ? door.wifi_rssi + ' dBm' : '-'"></span></p>
+                                        <p class="flex items-center gap-2"><i class="fas fa-wifi w-3"></i> <span x-text="door.wifi_rssi ? door.wifi_rssi + ' dBm' : '-'"></span><span x-show="door.ip_address" class="text-gray-400 font-mono" style="font-size: 11px;" x-text="'• ' + door.ip_address"></span></p>
                                         <p class="flex items-center gap-2"><i class="fas fa-clock w-3"></i> <span x-text="formatTime(door.last_heartbeat)"></span></p>
+                                        <div x-show="door.exit_reader !== null && door.exit_reader !== undefined" class="flex flex-wrap items-center gap-1.5 pt-1">
+                                            <span class="px-2 py-0.5 rounded text-xs font-semibold border inline-flex items-center gap-1"
+                                                  :class="door.exit_reader ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-gray-100 text-gray-600 border-gray-200'">
+                                                <i class="fas fa-exchange-alt" style="font-size: 10px;"></i>
+                                                <span x-text="door.exit_reader ? '2 Reader Aktif (In/Out)' : '1 Reader (In)'"></span>
+                                            </span>
+                                            <span x-show="isExitReaderIdleWarning(door)"
+                                                  class="px-2 py-0.5 rounded text-xs font-semibold bg-yellow-50 text-yellow-800 border border-yellow-200 inline-flex items-center gap-1"
+                                                  :title="'Reader keluar belum membaca kartu selama ' + formatIdleDuration(door.reader_out_idle_s)">
+                                                <i class="fas fa-exclamation-triangle" style="font-size: 10px;"></i>
+                                                <span x-text="'Exit idle ' + formatIdleDuration(door.reader_out_idle_s)"></span>
+                                            </span>
+                                        </div>
                                     </div>
 
                                     <!-- Remote Button -->
@@ -223,24 +260,32 @@
                         </div>
                         <table class="w-full table-fixed divide-y divide-gray-200">
                             <colgroup>
-                                <col style="width: 22%;">
-                                <col style="width: 42%;">
-                                <col style="width: 18%;">
-                                <col style="width: 18%;">
+                                <col style="width: 19%;">
+                                <col style="width: 33%;">
+                                <col style="width: 16%;">
+                                <col style="width: 15%;">
+                                <col style="width: 17%;">
                             </colgroup>
                             <thead class="bg-gray-50">
                                 <tr>
                                     <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Waktu</th>
                                     <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Identitas</th>
                                     <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Pintu</th>
+                                    <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Arah</th>
                                     <th class="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
                                 </tr>
                             </thead>
                             <tbody class="bg-white divide-y divide-gray-200">
-                                <template x-for="log in recentLogs" :key="log.timestamp + log.uid">
+                                <template x-for="log in recentLogs" :key="getLogKey(log)">
                                     <tr class="hover:bg-gray-50 transition-colors">
                                         <td class="px-3 py-2.5 text-xs text-gray-500">
-                                            <div class="truncate" :title="formatDateTime(log.timestamp)" x-text="formatDateTime(log.timestamp)"></div>
+                                            <div class="truncate" :title="formatTimeTooltip(log)" x-text="formatDateTime(log.timestamp)"></div>
+                                            <div x-show="isLateLog(log)" class="mt-0.5">
+                                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-yellow-50 text-yellow-700 border border-yellow-200" style="font-size: 10px;" :title="'Diterima server: ' + formatDateTime(log.received_at)">
+                                                    <i class="fas fa-history"></i>
+                                                    <span>Offline</span>
+                                                </span>
+                                            </div>
                                         </td>
                                         <td class="px-3 py-2.5">
                                             <div class="text-xs font-semibold text-gray-900 truncate" :title="log.employee_name || log.card_holder" x-text="log.employee_name || log.card_holder"></div>
@@ -253,6 +298,21 @@
                                             <div class="truncate" :title="log.door_name" x-text="log.door_name"></div>
                                         </td>
                                         <td class="px-3 py-2.5">
+                                            <span x-show="log.direction === 'in'" class="badge-dir-in px-2 py-0.5 inline-flex items-center gap-1 text-xs font-semibold rounded border">
+                                                <i class="fas fa-sign-in-alt"></i>
+                                                <span>MASUK</span>
+                                            </span>
+                                            <span x-show="log.direction === 'out'" class="badge-dir-out px-2 py-0.5 inline-flex items-center gap-1 text-xs font-semibold rounded border">
+                                                <i class="fas fa-sign-out-alt"></i>
+                                                <span>KELUAR</span>
+                                            </span>
+                                            <span x-show="log.direction !== 'in' && log.direction !== 'out' && isRemoteLog(log)" class="badge-dir-remote px-2 py-0.5 inline-flex items-center gap-1 text-xs font-semibold rounded border">
+                                                <i class="fas fa-globe"></i>
+                                                <span>REMOTE</span>
+                                            </span>
+                                            <span x-show="log.direction !== 'in' && log.direction !== 'out' && !isRemoteLog(log)" class="badge-dir-none px-2 py-0.5 inline-flex items-center text-xs font-medium rounded border">-</span>
+                                        </td>
+                                        <td class="px-3 py-2.5">
                                             <span class="px-2 py-0.5 inline-flex text-xs font-semibold rounded"
                                                   :class="log.status === 'granted' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'">
                                                 <span x-text="log.status === 'granted' ? 'Granted' : 'Denied'"></span>
@@ -262,7 +322,7 @@
                                     </tr>
                                 </template>
                                 <tr x-show="recentLogs.length === 0">
-                                    <td colspan="4" class="px-6 py-8 text-center text-sm text-gray-500">
+                                    <td colspan="5" class="px-6 py-8 text-center text-sm text-gray-500">
                                         Belum ada aktivitas hari ini.
                                     </td>
                                 </tr>
@@ -277,7 +337,7 @@
     <script>
         document.addEventListener('alpine:init', () => {
             Alpine.data('dashboard', () => ({
-                stats: { total_taps_today: 0, granted_today: 0, denied_today: 0, active_cards: 0, total_cards: 0, unassigned_cards: 0 },
+                stats: { total_taps_today: 0, granted_today: 0, denied_today: 0, entries_today: 0, exits_today: 0, active_cards: 0, total_cards: 0, unassigned_cards: 0 },
                 doors: [],
                 recentLogs: [],
                 wsConnected: false,
@@ -299,11 +359,14 @@
                 async fetchStats() {
                     try {
                         const res = await fetch('/api/dashboard/stats', { headers: this.getHeaders() });
+                        if (!res.ok) return;
                         const data = await res.json();
                         this.stats = {
                             total_taps_today: data.total_taps_today,
                             granted_today: data.granted_today,
                             denied_today: data.denied_today,
+                            entries_today: data.entries_today || 0,
+                            exits_today: data.exits_today || 0,
                             active_cards: data.active_cards,
                             total_cards: data.total_cards,
                             unassigned_cards: data.unassigned_cards || 0
@@ -329,12 +392,32 @@
                         const data = JSON.parse(event.data);
                         
                         if (data.type === 'tap') {
-                            this.recentLogs.unshift(data);
-                            if (this.recentLogs.length > 5) this.recentLogs.pop();
-                            
-                            this.stats.total_taps_today++;
-                            if (data.status === 'granted') this.stats.granted_today++;
-                            else this.stats.denied_today++;
+                            const isDup = this.recentLogs.some(l =>
+                                (data.id != null && l.id != null && l.id === data.id) ||
+                                (data.event_id && l.event_id && l.event_id === data.event_id)
+                            );
+                            if (!isDup) {
+                                // Sisipkan sesuai urutan timestamp DESC (agar log offline late:true tidak selalu di paling atas)
+                                const merged = [...this.recentLogs, data];
+                                merged.sort((a, b) => {
+                                    const tsCmp = String(b.timestamp || '').localeCompare(String(a.timestamp || ''));
+                                    if (tsCmp !== 0) return tsCmp;
+                                    return (Number(b.id) || 0) - (Number(a.id) || 0);
+                                });
+                                this.recentLogs = merged.slice(0, 5);
+
+                                const tapDate = String(data.timestamp || '').slice(0, 10);
+                                if (!tapDate || tapDate === this.todayWibStr()) {
+                                    this.stats.total_taps_today++;
+                                    if (data.status === 'granted') {
+                                        this.stats.granted_today++;
+                                        if (data.direction === 'in') this.stats.entries_today++;
+                                        else if (data.direction === 'out') this.stats.exits_today++;
+                                    } else {
+                                        this.stats.denied_today++;
+                                    }
+                                }
+                            }
                         }
                         else if (data.type === 'heartbeat') {
                             const doorIndex = this.doors.findIndex(d => d.esp_id === data.esp_id);
@@ -343,6 +426,15 @@
                                 this.doors[doorIndex].wifi_rssi = data.wifi_rssi;
                                 this.doors[doorIndex].current_state = data.door_state;
                                 this.doors[doorIndex].last_heartbeat = new Date().toISOString();
+                                if (data.ip_address) {
+                                    this.doors[doorIndex].ip_address = data.ip_address;
+                                }
+                                if (data.exit_reader !== undefined && data.exit_reader !== null) {
+                                    this.doors[doorIndex].exit_reader = data.exit_reader;
+                                }
+                                if (data.reader_out_idle_s !== undefined && data.reader_out_idle_s !== null) {
+                                    this.doors[doorIndex].reader_out_idle_s = data.reader_out_idle_s;
+                                }
                                 this.doors = [...this.doors];
                             }
                         }
@@ -438,15 +530,75 @@
                     }
                 },
 
+                getLogKey(log) {
+                    if (log && log.id != null) return 'log-' + log.id;
+                    if (log && log.event_id) return 'ev-' + log.event_id;
+                    return `${log.timestamp || ''}-${log.uid || ''}-${log.direction || ''}`;
+                },
+
+                todayWibStr() {
+                    const nowWib = new Date(Date.now() + 7 * 3600 * 1000);
+                    return nowWib.toISOString().slice(0, 10);
+                },
+
+                isRemoteLog(log) {
+                    if (!log) return false;
+                    return String(log.uid || '').toUpperCase() === 'REMOTE' ||
+                           String(log.denied_reason || log.reason || '').toLowerCase() === 'remote_unlock';
+                },
+
+                parseServerDate(str) {
+                    if (!str) return null;
+                    const normalized = String(str).includes('T') ? String(str) : String(str).replace(' ', 'T');
+                    const d = new Date(normalized);
+                    return Number.isNaN(d.getTime()) ? null : d;
+                },
+
+                isLateLog(log) {
+                    if (!log) return false;
+                    if (log.late) return true;
+                    if (!log.timestamp || !log.received_at) return false;
+                    const tTap = this.parseServerDate(log.timestamp);
+                    const tRecv = this.parseServerDate(log.received_at);
+                    if (!tTap || !tRecv) return false;
+                    return (tRecv.getTime() - tTap.getTime()) > 60000;
+                },
+
+                formatTimeTooltip(log) {
+                    const base = this.formatDateTime(log && log.timestamp);
+                    if (this.isLateLog(log) && log.received_at) {
+                        return `${base} — Diterima server: ${this.formatDateTime(log.received_at)}`;
+                    }
+                    return base;
+                },
+
+                isExitReaderIdleWarning(door) {
+                    return Boolean(
+                        door &&
+                        door.is_online &&
+                        door.exit_reader === true &&
+                        door.reader_out_idle_s != null &&
+                        Number(door.reader_out_idle_s) >= 86400
+                    );
+                },
+
+                formatIdleDuration(sec) {
+                    const s = Number(sec) || 0;
+                    if (s < 60) return `${s} dtk`;
+                    if (s < 3600) return `${Math.floor(s / 60)} mnt`;
+                    if (s < 86400) return `${Math.floor(s / 3600)} jam`;
+                    return `${Math.floor(s / 86400)} hari`;
+                },
+
                 formatTime(isoString) {
-                    if (!isoString) return '-';
-                    const d = new Date(isoString);
+                    const d = this.parseServerDate(isoString);
+                    if (!d) return '-';
                     return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
                 },
 
                 formatDateTime(isoString) {
-                    if (!isoString) return '-';
-                    const d = new Date(isoString);
+                    const d = this.parseServerDate(isoString);
+                    if (!d) return '-';
                     return d.toLocaleString('id-ID', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second:'2-digit' });
                 },
 
@@ -457,6 +609,8 @@
                         'out_of_schedule': 'Di luar jadwal',
                         'blocked': 'Kartu diblokir',
                         'unregistered': 'Kartu tidak terdaftar',
+                        'remote_unlock': 'Remote Web',
+                        'manual_unlock': 'Tombol Keluar',
                         'server_error': 'Error server'
                     };
                     return map[reason] || reason;

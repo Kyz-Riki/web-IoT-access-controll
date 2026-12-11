@@ -2,34 +2,54 @@
 #define WIEGAND_READER_H
 
 #include <Arduino.h>
+#include "types.h"
 
 // ============================================
-//  Wiegand Reader — Interrupt-based dengan filter pulsa
-//  (Diambil & disederhanakan dari template.ino v10)
+//  Wiegand Reader — Multi-Channel (IN / OUT)
+//  Interrupt-based dengan filter pulsa + Pending Slot
 // ============================================
 //
 //  Fitur:
-//    - ISR berbasis CHANGE (bukan FALLING saja) → bisa ukur lebar pulsa
-//    - Filter noise: buang pulsa terlalu pendek / terlalu panjang
-//    - Overlap detection: buang jika D0 dan D1 rendah bersamaan
-//    - Support Wiegand26 dan Wiegand34
-//    - Parity check (even + odd) untuk Wiegand26
-//    - Konversi ke hex string UID format "XX XX XX" atau "XX XX XX XX"
+//    - Mendukung 2 reader independen (READER_IN & READER_OUT)
+//    - ISR berbasis CHANGE + gpio_get_level() (aman di IRAM)
+//    - Filter noise: lebar pulsa (MIN_PULSE_US..MAX_PULSE_US) & tolak overlap D0/D1
+//    - Pending slot per reader: frame lengkap diamankan sebelum relay berpindah,
+//      sehingga ignore noise relay tidak menghapus tap reader lain
+//    - Support Wiegand26 (dengan parity check) dan Wiegand34
+//    - Opsi SWAP_READERS di config.h (tukar pin IN <-> OUT tanpa bongkar wiring)
 
-/// Inisialisasi Wiegand reader (setup pins + attach interrupts)
+/// Inisialisasi semua Wiegand reader aktif + pin LED/buzzer opsional
 void wiegandInit();
 
-/// Cek apakah ada frame Wiegand baru yang sudah selesai
-/// @param uidOut  - output: UID dalam format hex "A3 B2 C1"
+/// Cek apakah channel reader tertentu aktif
+bool wiegandIsEnabled(ReaderId r);
+
+/// Amankan semua frame lengkap (gap > WG_TIMEOUT_US) dari buffer ISR ke pending slot.
+/// Panggil SEBELUM relay berpindah / memulai periode ignore!
+void wiegandLatchAll();
+
+/// Ambil & parse kartu dari pending slot reader tertentu
+/// @param r       - READER_IN atau READER_OUT
+/// @param uidOut  - output: UID format hex "A3 B2 C1" / "A3 B2 C1 D0"
 /// @param bitsOut - output: jumlah bit frame (26 atau 34)
 /// @return true jika ada kartu valid terbaca
-bool wiegandCheckCard(String &uidOut, uint8_t &bitsOut);
+bool wiegandTakeCard(ReaderId r, String &uidOut, uint8_t &bitsOut);
 
-/// Bersihkan buffer Wiegand (setelah proses kartu / setelah unlock)
-void wiegandFlush();
+/// Buang buffer ISR mentah (bit parsial / noise relay) TANPA menghapus pending slot
+void wiegandDiscardRaw();
+void wiegandDiscardRaw(ReaderId r);
 
-/// Dapatkan jumlah pulsa noise yang dibuang sejak reset terakhir
-/// (reset otomatis setelah dibaca)
-uint32_t wiegandGetRejectedCount();
+/// Kosongkan pending slot reader tertentu (mis. saat anti double-tap)
+void wiegandClearPending(ReaderId r);
+
+/// Kosongkan buffer ISR + pending slot seluruh reader (hanya saat boot)
+void wiegandClearAll();
+
+/// Jumlah pulsa noise yang ditolak sejak pembacaan terakhir (reset otomatis)
+uint32_t wiegandGetRejectedCount(ReaderId r);
+
+/// Umur detik sejak frame kartu valid terakhir terbaca di reader tertentu
+/// (atau sejak boot jika belum pernah ada tap) — untuk monitoring kesehatan reader
+uint32_t wiegandGetLastFrameAgeSec(ReaderId r);
 
 #endif // WIEGAND_READER_H

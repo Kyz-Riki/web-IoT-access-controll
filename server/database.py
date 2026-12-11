@@ -61,7 +61,10 @@ async def init_db():
                 denied_reason TEXT,
                 door_name TEXT DEFAULT 'Pintu Utama',
                 door_id INTEGER,
-                timestamp DATETIME NOT NULL
+                direction TEXT,
+                timestamp DATETIME NOT NULL,
+                received_at DATETIME,
+                event_id TEXT
             );
 
             -- Rule jadwal akses per access level
@@ -117,6 +120,9 @@ async def init_db():
                 is_online INTEGER NOT NULL DEFAULT 0,
                 wifi_rssi INTEGER,
                 uptime INTEGER,
+                ip_address TEXT,
+                exit_reader INTEGER,
+                reader_out_idle_s INTEGER,
                 last_heartbeat DATETIME,
                 last_activity DATETIME
             );
@@ -199,7 +205,34 @@ async def init_db():
             await db.execute("ALTER TABLE access_logs ADD COLUMN door_id INTEGER;")
         except Exception:
             pass
+        try:
+            await db.execute("ALTER TABLE access_logs ADD COLUMN direction TEXT;")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE access_logs ADD COLUMN received_at DATETIME;")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE access_logs ADD COLUMN event_id TEXT;")
+        except Exception:
+            pass
         await db.execute("CREATE INDEX IF NOT EXISTS idx_access_logs_door_id ON access_logs(door_id);")
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_access_logs_dir_ts ON access_logs(direction, timestamp);")
+        await db.execute(
+            "CREATE UNIQUE INDEX IF NOT EXISTS idx_access_logs_event_id ON access_logs(event_id) WHERE event_id IS NOT NULL;"
+        )
+
+        # Backfill log lama yang belum memiliki direction / received_at
+        await db.execute(
+            """UPDATE access_logs
+               SET direction = 'out'
+               WHERE direction IS NULL
+                 AND (UPPER(uid) = 'BUTTON' OR LOWER(COALESCE(denied_reason, '')) = 'manual_unlock')"""
+        )
+        await db.execute(
+            "UPDATE access_logs SET received_at = timestamp WHERE received_at IS NULL"
+        )
 
         # Migrasi kolom door_scope di tabel schedules jika belum ada (default 'all' = Semua Pintu)
         try:
@@ -222,6 +255,18 @@ async def init_db():
             pass
         try:
             await db.execute("ALTER TABLE doors ADD COLUMN access_mode TEXT NOT NULL DEFAULT 'default';")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE doors ADD COLUMN exit_reader INTEGER;")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE doors ADD COLUMN reader_out_idle_s INTEGER;")
+        except Exception:
+            pass
+        try:
+            await db.execute("ALTER TABLE doors ADD COLUMN ip_address TEXT;")
         except Exception:
             pass
         await db.commit()

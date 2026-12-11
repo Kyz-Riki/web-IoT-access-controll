@@ -107,18 +107,26 @@ async def _build_door_response(
     div_rules_count = sum(1 for (d_id, _) in ctx.division_rules.keys() if d_id == did)
     manual_count = sum(1 for (_, d_id) in ctx.card_overrides.keys() if d_id == did)
 
+    row_keys = row.keys()
+    exit_reader_raw = row["exit_reader"] if "exit_reader" in row_keys else None
+    exit_reader = bool(exit_reader_raw) if exit_reader_raw is not None else None
+    reader_out_idle_s = row["reader_out_idle_s"] if "reader_out_idle_s" in row_keys else None
+
     return DoorResponse(
         id=row["id"],
         name=row["name"],
         esp_id=row["esp_id"],
-        mac_address=row["mac_address"] if "mac_address" in row.keys() else None,
+        mac_address=row["mac_address"] if "mac_address" in row_keys else None,
+        ip_address=row["ip_address"] if "ip_address" in row_keys else None,
         current_state=effective_state,
         access_mode=access_mode,
         is_online=is_online,
         wifi_rssi=row["wifi_rssi"],
         uptime=row["uptime"],
-        free_heap=row["free_heap"] if "free_heap" in row.keys() else None,
-        max_alloc_heap=row["max_alloc_heap"] if "max_alloc_heap" in row.keys() else None,
+        free_heap=row["free_heap"] if "free_heap" in row_keys else None,
+        max_alloc_heap=row["max_alloc_heap"] if "max_alloc_heap" in row_keys else None,
+        exit_reader=exit_reader,
+        reader_out_idle_s=reader_out_idle_s,
         last_heartbeat=row["last_heartbeat"],
         last_activity=row["last_activity"],
         allowed_cards_count=allowed_count,
@@ -375,11 +383,14 @@ async def remote_unlock(
 
     admin_name = current_user.get("full_name") or current_user.get("username") or "Web Admin"
     remote_holder = f"{admin_name} (Remote Web)"
-    await db.execute(
-        """INSERT INTO access_logs (uid, card_holder, division, access_level, status, denied_reason, door_name, door_id, timestamp)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        ("REMOTE", remote_holder, "Remote Web", "admin", "granted", "remote_unlock", door["name"], door_id, ts)
+    cur_log = await db.execute(
+        """INSERT INTO access_logs
+           (uid, card_holder, division, access_level, status, denied_reason,
+            door_name, door_id, direction, timestamp, received_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        ("REMOTE", remote_holder, "Remote Web", "admin", "granted", "remote_unlock", door["name"], door_id, None, ts, ts)
     )
+    log_id = cur_log.lastrowid
     await db.commit()
 
     if esp.ws_manager:
@@ -390,6 +401,8 @@ async def remote_unlock(
         })
         await esp.ws_manager.broadcast({
             "type": "tap",
+            "id": log_id,
+            "event_id": None,
             "uid": "REMOTE",
             "card_holder": remote_holder,
             "employee_name": remote_holder,
@@ -398,7 +411,10 @@ async def remote_unlock(
             "reason": "remote_unlock",
             "door_name": door["name"],
             "door_id": door_id,
-            "timestamp": ts
+            "direction": None,
+            "timestamp": ts,
+            "received_at": ts,
+            "late": False,
         })
 
     schedule_auto_relock(door_id, esp_id or "", REMOTE_UNLOCK_FALLBACK_SEC)

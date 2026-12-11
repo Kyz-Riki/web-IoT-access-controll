@@ -19,17 +19,7 @@
         button:disabled { opacity: 0.5; cursor: not-allowed; }
     </style>
 
-    <script>
-        (function() {
-            const token = localStorage.getItem('access_token');
-            const role = localStorage.getItem('user_role');
-            if (!token) {
-                window.location.href = '/login';
-            } else if (!['owner', 'admin'].includes(role)) {
-                window.location.href = '/?denied=1';
-            }
-        })();
-    </script>
+    <script src="/static/js/auth-guard.js" data-roles="owner,admin"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -111,11 +101,29 @@
                                                 <i class="fas fa-edit text-xs"></i>
                                             </button>
                                         </div>
-                                        <p class="text-xs font-mono text-gray-500 truncate" x-text="door.esp_id || ('Door #' + door.id)"></p>
+                                        <p class="text-xs font-mono text-gray-500 truncate">
+                                            <span x-text="door.esp_id || ('Door #' + door.id)"></span>
+                                            <span x-show="door.ip_address" class="text-gray-400" x-text="' • ' + door.ip_address"></span>
+                                        </p>
                                     </div>
                                     <span class="px-2 py-0.5 text-xs font-semibold rounded border flex-shrink-0"
                                           :class="door.is_online ? 'bg-green-100 text-green-700 border-green-200' : 'bg-red-100 text-red-700 border-red-200'"
                                           x-text="door.is_online ? 'Online' : 'Offline'"></span>
+                                </div>
+
+                                <!-- Reader Status -->
+                                <div x-show="door.exit_reader !== null && door.exit_reader !== undefined" class="flex flex-wrap items-center gap-1.5 mb-3">
+                                    <span class="px-2 py-0.5 rounded text-xs font-semibold border inline-flex items-center gap-1"
+                                          :class="door.exit_reader ? 'bg-blue-50 text-blue-700 border-blue-200' : 'bg-gray-100 text-gray-600 border-gray-200'">
+                                        <i class="fas fa-exchange-alt" style="font-size: 10px;"></i>
+                                        <span x-text="door.exit_reader ? '2 Reader Aktif (In/Out)' : '1 Reader (In)'"></span>
+                                    </span>
+                                    <span x-show="isExitReaderIdleWarning(door)"
+                                          class="px-2 py-0.5 rounded text-xs font-semibold bg-yellow-50 text-yellow-800 border border-yellow-200 inline-flex items-center gap-1"
+                                          :title="'Reader keluar belum membaca kartu selama ' + formatIdleDuration(door.reader_out_idle_s)">
+                                        <i class="fas fa-exclamation-triangle" style="font-size: 10px;"></i>
+                                        <span x-text="'Exit idle ' + formatIdleDuration(door.reader_out_idle_s)"></span>
+                                    </span>
                                 </div>
 
                                 <!-- Access Mode Selector -->
@@ -724,6 +732,24 @@
                         console.error(e);
                         UIAlert.toast('Gagal terhubung ke server.', 'error');
                     }
+                },
+
+                isExitReaderIdleWarning(door) {
+                    return Boolean(
+                        door &&
+                        door.is_online &&
+                        door.exit_reader === true &&
+                        door.reader_out_idle_s != null &&
+                        Number(door.reader_out_idle_s) >= 86400
+                    );
+                },
+
+                formatIdleDuration(sec) {
+                    const s = Number(sec) || 0;
+                    if (s < 60) return `${s} dtk`;
+                    if (s < 3600) return `${Math.floor(s / 60)} mnt`;
+                    if (s < 86400) return `${Math.floor(s / 3600)} jam`;
+                    return `${Math.floor(s / 86400)} hari`;
                 },
 
                 sourceLabel(src) {

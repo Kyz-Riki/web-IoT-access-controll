@@ -127,6 +127,12 @@ class EspTapRequest(BaseModel):
     esp_id: str
     uid: str
     door_name: str = "Pintu Utama"
+    # Arah tap: "in" | "out" | None (None = firmware lama -> ditentukan server)
+    direction: Optional[str] = None
+    # Waktu & idempotensi untuk log offline (validated_locally=True)
+    tapped_at: Optional[int] = None   # epoch UTC saat tap
+    age_sec: Optional[int] = None     # umur event dalam detik (cadangan jika jam ESP belum valid)
+    event_id: Optional[str] = None    # ID unik event untuk mencegah duplikat saat retry
     # Jika validasi sudah dilakukan di ESP (offline mode)
     validated_locally: bool = False
     status: Optional[str] = None       # "granted" / "denied"
@@ -145,8 +151,11 @@ class EspHeartbeatRequest(BaseModel):
     uptime: int = 0
     wifi_rssi: int = 0
     mac_address: Optional[str] = None
+    ip_address: Optional[str] = None
     free_heap: Optional[int] = None
     max_alloc_heap: Optional[int] = None
+    exit_reader: Optional[bool] = None
+    reader_out_idle_s: Optional[int] = None
 
 class EspDoorStatusRequest(BaseModel):
     esp_id: str
@@ -167,7 +176,9 @@ class AccessLogResponse(BaseModel):
     denied_reason: Optional[str]
     door_name: str
     door_id: Optional[int] = None
+    direction: Optional[str] = None
     timestamp: str
+    received_at: Optional[str] = None
 
 class LogBulkDeleteRequest(BaseModel):
     ids: list[int] = Field(..., description="Daftar ID log yang akan dihapus")
@@ -176,6 +187,7 @@ class LogPurgeRequest(BaseModel):
     mode: str = Field(..., description="'filtered' | 'older_than_days' | 'all'")
     search: Optional[str] = None
     status: Optional[str] = None
+    direction: Optional[str] = None
     date_from: Optional[str] = None
     date_to: Optional[str] = None
     door_id: Optional[int] = None
@@ -196,6 +208,7 @@ class DoorResponse(BaseModel):
     name: str
     esp_id: Optional[str]
     mac_address: Optional[str] = None
+    ip_address: Optional[str] = None
     current_state: str
     access_mode: str = "default"
     is_online: bool
@@ -203,6 +216,8 @@ class DoorResponse(BaseModel):
     uptime: Optional[int]
     free_heap: Optional[int] = None
     max_alloc_heap: Optional[int] = None
+    exit_reader: Optional[bool] = None
+    reader_out_idle_s: Optional[int] = None
     last_heartbeat: Optional[str]
     last_activity: Optional[str]
     allowed_cards_count: int = 0
@@ -236,6 +251,8 @@ class DashboardStats(BaseModel):
     total_taps_today: int = 0
     granted_today: int = 0
     denied_today: int = 0
+    entries_today: int = 0
+    exits_today: int = 0
     total_cards: int = 0
     active_cards: int = 0
 

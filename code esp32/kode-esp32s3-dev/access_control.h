@@ -51,13 +51,14 @@ int accessControlLoadFromStream(Stream &stream);
 /// Muat whitelist dari JSON string (dukungan backward compatibility)
 int accessControlLoadFromJson(const String &jsonStr);
 
-/// Validasi akses kartu secara lokal (offline)
-/// @param uid - UID kartu yang di-tap
-/// @param resultOut - hasil validasi
+/// Validasi akses kartu secara lokal (offline / exit local-first)
+/// @param uid            - UID kartu yang di-tap
+/// @param dir            - Arah tap (DIR_IN / DIR_OUT)
+/// @param resultOut      - hasil validasi
 /// @param accessLevelOut - buffer output level akses (minimal 12 byte)
 /// @return true jika ACCESS_GRANTED
-bool accessControlValidate(const char* uid, AccessResult &resultOut, char* accessLevelOut, size_t maxLen);
-bool accessControlValidate(const String &uid, AccessResult &resultOut, String &accessLevelOut);
+bool accessControlValidate(const char* uid, Direction dir, AccessResult &resultOut, char* accessLevelOut, size_t maxLen);
+bool accessControlValidate(const String &uid, Direction dir, AccessResult &resultOut, String &accessLevelOut);
 
 /// Dapatkan jumlah kartu di whitelist
 int accessControlGetCardCount();

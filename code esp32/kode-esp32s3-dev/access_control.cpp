@@ -100,12 +100,14 @@ static int _findCard(const char* uid) {
 
 /// Cek apakah waktu sekarang ada di dalam jadwal untuk access level tertentu
 static bool _isInSchedule(const char* accessLevel) {
-  struct tm timeinfo;
-  if (!getLocalTime(&timeinfo)) {
-    // Waktu belum sync → fail-open (izinkan akses)
+  time_t nowEpoch = time(nullptr);
+  if (nowEpoch <= (time_t)MIN_VALID_EPOCH) {
+    // Waktu belum sync → fail-open instan tanpa memblokir Core 1
     Serial.println("[Access] ⚠️ Waktu belum sync, izinkan akses (fail-open)");
     return true;
   }
+  struct tm timeinfo;
+  localtime_r(&nowEpoch, &timeinfo);
 
   int currentDay = timeinfo.tm_wday;       // 0=Minggu, 1=Senin, ...
   int currentMinutes = timeinfo.tm_hour * 60 + timeinfo.tm_min;
@@ -371,7 +373,7 @@ int accessControlLoadFromJson(const String &jsonStr) {
   return _loadFromDoc(doc);
 }
 
-bool accessControlValidate(const char* uid, AccessResult &resultOut, char* accessLevelOut, size_t maxLen) {
+bool accessControlValidate(const char* uid, Direction dir, AccessResult &resultOut, char* accessLevelOut, size_t maxLen) {
   if (accessLevelOut && maxLen > 0) {
     accessLevelOut[0] = '\0';
   }
@@ -398,14 +400,21 @@ bool accessControlValidate(const char* uid, AccessResult &resultOut, char* acces
     return false;
   }
 
-  // 3. Admin selalu granted
+  // 3. Arah KELUAR: jika EXIT_REQUIRE_SCHEDULE false -> langsung GRANTED (skip jadwal, D1)
+  if (dir == DIR_OUT && !EXIT_REQUIRE_SCHEDULE) {
+    if (_accessMutex) xSemaphoreGive(_accessMutex);
+    resultOut = ACCESS_GRANTED;
+    return true;
+  }
+
+  // 4. Admin selalu granted
   if (strcasecmp(_cards[idx].accessLevel, "admin") == 0) {
     if (_accessMutex) xSemaphoreGive(_accessMutex);
     resultOut = ACCESS_GRANTED;
     return true;
   }
 
-  // 4. Cek jadwal
+  // 5. Cek jadwal
   bool inSched = _isInSchedule(_cards[idx].accessLevel);
   if (!inSched) {
     if (_accessMutex) xSemaphoreGive(_accessMutex);
@@ -415,14 +424,14 @@ bool accessControlValidate(const char* uid, AccessResult &resultOut, char* acces
 
   if (_accessMutex) xSemaphoreGive(_accessMutex);
 
-  // 5. Granted
+  // 6. Granted
   resultOut = ACCESS_GRANTED;
   return true;
 }
 
-bool accessControlValidate(const String &uid, AccessResult &resultOut, String &accessLevelOut) {
+bool accessControlValidate(const String &uid, Direction dir, AccessResult &resultOut, String &accessLevelOut) {
   char lvlBuf[16] = {0};
-  bool ok = accessControlValidate(uid.c_str(), resultOut, lvlBuf, sizeof(lvlBuf));
+  bool ok = accessControlValidate(uid.c_str(), dir, resultOut, lvlBuf, sizeof(lvlBuf));
   accessLevelOut = String(lvlBuf);
   return ok;
 }

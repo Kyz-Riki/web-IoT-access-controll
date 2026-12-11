@@ -20,6 +20,7 @@ async def _apply_log_filters(
     date_to: Optional[str],
     door_id: Optional[int],
     door_name: Optional[str],
+    direction: Optional[str] = None,
 ):
     if search:
         s = f"%{search}%"
@@ -29,6 +30,19 @@ async def _apply_log_filters(
     if status:
         query += " AND status = ?"
         params.append(status)
+
+    if direction:
+        dir_clean = direction.strip().lower()
+        if dir_clean in ("in", "out"):
+            query += " AND direction = ?"
+            params.append(dir_clean)
+        elif dir_clean in ("none", "null"):
+            query += " AND direction IS NULL"
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Filter arah (direction) harus 'in', 'out', atau 'none'."
+            )
 
     if date_from:
         query += " AND DATE(timestamp) >= ?"
@@ -63,10 +77,12 @@ async def _apply_log_filters(
 async def list_logs(
     search: Optional[str] = Query(None, description="Cari berdasarkan nama, divisi, atau UID"),
     status: Optional[str] = Query(None, description="Filter: granted / denied"),
+    direction: Optional[str] = Query(None, description="Filter arah: in / out / none"),
     date_from: Optional[str] = Query(None, description="Dari tanggal (YYYY-MM-DD)"),
     date_to: Optional[str] = Query(None, description="Sampai tanggal (YYYY-MM-DD)"),
     door_id: Optional[int] = Query(None, description="Filter berdasarkan ID pintu"),
     door_name: Optional[str] = Query(None, description="Filter berdasarkan nama pintu"),
+    after_id: Optional[int] = Query(None, ge=0, description="Ambil log dengan id > after_id (urut id ASC, untuk sinkronisasi Odoo)"),
     page: int = Query(1, ge=1),
     per_page: int = Query(25, ge=1, le=100),
     db: aiosqlite.Connection = Depends(get_db),
@@ -76,20 +92,25 @@ async def list_logs(
     query = "SELECT * FROM access_logs WHERE 1=1"
     params = []
     query, params = await _apply_log_filters(
-        db, query, params, search, status, date_from, date_to, door_id, door_name
+        db, query, params, search, status, date_from, date_to, door_id, door_name, direction
     )
 
-    query += " ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?"
-    params.extend([per_page, (page - 1) * per_page])
+    if after_id is not None:
+        query += " AND id > ? ORDER BY id ASC LIMIT ?"
+        params.extend([after_id, per_page])
+    else:
+        query += " ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?"
+        params.extend([per_page, (page - 1) * per_page])
 
     cursor = await db.execute(query, params)
     rows = await cursor.fetchall()
 
     result = []
     for row in rows:
+        row_keys = row.keys()
         is_btn = (row["uid"] or "").upper() == "BUTTON" or (row["denied_reason"] or "").lower() == "manual_unlock"
         holder = row["card_holder"] or ("Push Button (Tombol Keluar)" if is_btn else None)
-        div = (row["division"] if "division" in row.keys() else None) or ("Tombol Fisik" if is_btn else None)
+        div = (row["division"] if "division" in row_keys else None) or ("Tombol Fisik" if is_btn else None)
         lvl = "Manual" if (is_btn and (row["access_level"] or "").lower() in ("", "physical")) else row["access_level"]
         result.append(
             AccessLogResponse(
@@ -102,8 +123,10 @@ async def list_logs(
                 status=row["status"],
                 denied_reason=row["denied_reason"],
                 door_name=row["door_name"],
-                door_id=row["door_id"] if "door_id" in row.keys() else None,
-                timestamp=row["timestamp"]
+                door_id=row["door_id"] if "door_id" in row_keys else None,
+                direction=row["direction"] if "direction" in row_keys else None,
+                timestamp=row["timestamp"],
+                received_at=row["received_at"] if "received_at" in row_keys else None,
             )
         )
     return result
@@ -117,6 +140,7 @@ async def list_logs(
 async def count_logs(
     search: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
+    direction: Optional[str] = Query(None),
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
     door_id: Optional[int] = Query(None),
@@ -128,7 +152,7 @@ async def count_logs(
     query = "SELECT COUNT(*) as total FROM access_logs WHERE 1=1"
     params = []
     query, params = await _apply_log_filters(
-        db, query, params, search, status, date_from, date_to, door_id, door_name
+        db, query, params, search, status, date_from, date_to, door_id, door_name, direction
     )
 
     cursor = await db.execute(query, params)
@@ -144,6 +168,7 @@ async def count_logs(
 async def export_logs_csv(
     search: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
+    direction: Optional[str] = Query(None),
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
     door_id: Optional[int] = Query(None),
@@ -159,7 +184,7 @@ async def export_logs_csv(
     query = "SELECT * FROM access_logs WHERE 1=1"
     params = []
     query, params = await _apply_log_filters(
-        db, query, params, search, status, date_from, date_to, door_id, door_name
+        db, query, params, search, status, date_from, date_to, door_id, door_name, direction
     )
     query += " ORDER BY timestamp DESC, id DESC"
 
@@ -174,19 +199,28 @@ async def export_logs_csv(
         "remote_unlock": "Remote Web",
         "manual_unlock": "Tombol Keluar",
     }
+    direction_labels = {
+        "in": "Masuk",
+        "out": "Keluar",
+    }
 
     output = io.StringIO()
     output.write("\ufeff")
     writer = csv.writer(output)
-    writer.writerow(["Timestamp", "UID", "Nama Karyawan", "Divisi", "Jadwal / Level", "Status", "Keterangan", "Pintu"])
+    writer.writerow(["Timestamp", "UID", "Nama Karyawan", "Divisi", "Jadwal / Level", "Status", "Keterangan", "Pintu", "Arah", "Diterima Server"])
 
     for row in rows:
+        row_keys = row.keys()
         is_btn = (row["uid"] or "").upper() == "BUTTON" or (row["denied_reason"] or "").lower() == "manual_unlock"
+        is_remote = (row["uid"] or "").upper() == "REMOTE" or (row["denied_reason"] or "").lower() == "remote_unlock"
         holder = row["card_holder"] or ("Push Button (Tombol Keluar)" if is_btn else "")
-        division = (row["division"] if "division" in row.keys() else None) or ("Tombol Fisik" if is_btn else "")
+        division = (row["division"] if "division" in row_keys else None) or ("Tombol Fisik" if is_btn else "")
         lvl = "Manual" if (is_btn and (row["access_level"] or "").lower() in ("", "physical")) else (row["access_level"] or "")
         raw_reason = row["denied_reason"] or ""
         reason_text = reason_labels.get(raw_reason.lower(), raw_reason)
+        raw_dir = (row["direction"] if "direction" in row_keys else None) or ""
+        dir_text = direction_labels.get(raw_dir.strip().lower(), "Remote" if is_remote else "-")
+        recv_at = (row["received_at"] if "received_at" in row_keys else None) or row["timestamp"]
         writer.writerow([
             row["timestamp"],
             row["uid"],
@@ -195,7 +229,9 @@ async def export_logs_csv(
             lvl,
             row["status"],
             reason_text,
-            row["door_name"]
+            row["door_name"],
+            dir_text,
+            recv_at,
         ])
 
     output.seek(0)
@@ -223,6 +259,7 @@ async def _build_purge_where(
         has_any_filter = any([
             (req.search or "").strip(),
             (req.status or "").strip(),
+            (req.direction or "").strip(),
             (req.date_from or "").strip(),
             (req.date_to or "").strip(),
             req.door_id is not None,
@@ -231,7 +268,7 @@ async def _build_purge_where(
         if not has_any_filter:
             raise HTTPException(
                 status_code=400,
-                detail="Pasang minimal 1 filter (pencarian, pintu, status, atau tanggal) untuk mode Sesuai Filter. Gunakan mode Hapus Semua jika ingin menghapus seluruh log."
+                detail="Pasang minimal 1 filter (pencarian, pintu, status, arah, atau tanggal) untuk mode Sesuai Filter. Gunakan mode Hapus Semua jika ingin menghapus seluruh log."
             )
         where_sql, params = await _apply_log_filters(
             db,
@@ -243,6 +280,7 @@ async def _build_purge_where(
             (req.date_to or "").strip() or None,
             req.door_id,
             (req.door_name or "").strip() or None,
+            (req.direction or "").strip() or None,
         )
         return where_sql, params, None
 
