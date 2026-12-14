@@ -40,6 +40,8 @@ Data dari endpoint `GET /api/logs` di [logs.py](file:///D:/Folder%20nyampah/ac%2
 | `access_level` | `"FACTORY - PINTU 1"` | `access_level` | `fields.Char` | Jadwal efektif saat tap terjadi |
 | `door_name` | `"Pintu Office"` | `door_name` | `fields.Char` | Untuk filter & perbandingan antar pintu |
 | `door_id` | `1` | `external_door_id` | `fields.Integer` | Opsional untuk referensi ID pintu |
+| `direction` | `"in"` / `"out"` / `null` | `direction` | `fields.Selection` | Arah tap: `Masuk`, `Keluar`, `Remote` (bila `uid="REMOTE"`), atau `-` |
+| `received_at` | `"2026-12-01 08:25:10"` *(WIB)* | `received_datetime` | `fields.Datetime` | Waktu server menerima log (**konversi WIB → UTC**); berguna untuk audit log offline |
 | `status` | `"granted"` / `"denied"` | `status` | `fields.Selection` | Dipakai untuk warna baris & rasio KPI |
 | `denied_reason` | `"no_door_access"`, `"out_of_schedule"`, dll. | `denied_reason` | `fields.Selection` / `Char` | Alasan penolakan atau metode buka |
 
@@ -69,23 +71,18 @@ Sebelum mulai coding, pahami 6 fondasi modul Odoo ini:
 ### 4.1 Buat Akun Khusus Sinkronisasi
 Di dashboard proyek ini → menu **Manajemen Akun (`/users`)**, buat akun khusus untuk Odoo dengan role **`viewer`** (contoh: username `odoo_sync`). Role `viewer` sudah cukup untuk `GET /api/logs`, dan aman karena tidak punya izin edit kartu maupun hapus log.
 
-### 4.2 (Sangat Disarankan) Tambah Parameter `after_id` di FastAPI
-Saat ini `GET /api/logs` memakai paginasi `page` & `per_page` urut terbaru (`DESC`). Untuk sinkronisasi otomatis ke Odoo, jauh lebih efisien jika FastAPI mendukung query **`after_id`** urut naik (`ASC`), sehingga Odoo cukup meminta: *"berikan semua log dengan `id > last_synced_id`"*.
+### 4.2 Sinkronisasi Inkremental via `after_id` (Sudah Aktif di FastAPI)
+Endpoint `GET /api/logs` di [logs.py](file:///D:/Folder%20nyampah/ac%20dev/Aplikasi/server/routers/logs.py#L84-L105) **sudah mendukung parameter `after_id`** dengan urutan `ORDER BY id ASC`:
 
-Contoh perubahan kecil di `server/routers/logs.py` (nanti kalau sudah siap integrasi):
-```python
-# Tambahkan parameter opsional after_id pada GET /api/logs:
-# after_id: Optional[int] = Query(None, description="Ambil log dengan ID lebih besar dari after_id (urut ASC untuk sinkronisasi)")
-#
-# Jika after_id is not None:
-#     query += " AND id > ?"
-#     params.append(after_id)
-#     query += " ORDER BY id ASC LIMIT ?"
-#     params.append(per_page)
+```text
+GET /api/logs?after_id=0&per_page=100
+GET /api/logs?after_id=42&per_page=100
 ```
-Dengan cara ini:
-- Sync pertama (`after_id=0`): menarik data bertahap per 100 baris sampai habis.
-- Sync berikutnya (`after_id=last_id`): hanya menarik log baru sejak sync terakhir — super ringan dan tidak pernah ada log terlewat!
+
+**Kenapa wajib pakai `after_id` (bukan `page` biasa)?**
+- Log dari ESP32 yang sempat **offline** dikirim belakangan dengan **jam tap asli** (`timestamp` lebih lama, tetapi `id` lebih besar dari log terakhir).
+- Jika Odoo menarik dengan paginasi `page` (urut `timestamp DESC`) lalu berhenti saat `id <= last_synced_id`, log offline yang terselip di halaman bawah akan **terlewat**.
+- Dengan `after_id`, server selalu mengembalikan semua log baru dengan `id > last_synced_id` secara berurutan naik — ringan, cepat, dan **tidak pernah kehilangan log offline**!
 
 ---
 
@@ -213,6 +210,7 @@ class IoTAccessLog(models.Model):
 
     external_id = fields.Integer(string="ID Log Server", required=True, index=True)
     tap_datetime = fields.Datetime(string="Waktu Tap", required=True, index=True)
+    received_datetime = fields.Datetime(string="Diterima Server")
     tap_date = fields.Date(string="Tanggal", compute="_compute_tap_date", store=True, index=True)
 
     card_uid = fields.Char(string="UID Kartu", required=True, index=True)
@@ -223,6 +221,17 @@ class IoTAccessLog(models.Model):
 
     door_name = fields.Char(string="Pintu", required=True, index=True)
     external_door_id = fields.Integer(string="ID Pintu Server")
+    direction = fields.Selection(
+        [
+            ("in", "Masuk"),
+            ("out", "Keluar"),
+            ("remote", "Remote"),
+            ("unknown", "-"),
+        ],
+        string="Arah",
+        default="unknown",
+        index=True,
+    )
 
     status = fields.Selection(
         [("granted", "Granted"), ("denied", "Denied")],
@@ -263,8 +272,8 @@ class IoTAccessLog(models.Model):
 #### 4.2 `models/sync_config.py`
 File ini menangani:
 1. Login JWT ke `POST /api/auth/login`.
-2. Tarik log dari `GET /api/logs` (kompatibel baik pakai `after_id` maupun paginasi `page` yang sudah ada sekarang!).
-3. Konversi waktu **WIB → UTC**.
+2. Tarik log inkremental dari `GET /api/logs?after_id=...` (urut `id ASC` sehingga log offline yang di-backdate tidak pernah terlewat).
+3. Konversi waktu **WIB → UTC** untuk `timestamp` maupun `received_at`, serta pemetaan arah `direction` (`in` / `out` / `remote` / `unknown`).
 4. Pencocokan opsional nama karyawan ke `hr.employee`.
 5. Tombol **Tes Koneksi** dan **Sync Sekarang**, serta method `cron_sync_logs()` untuk cron otomatis.
 
@@ -378,16 +387,15 @@ class IoTSyncConfig(models.Model):
         # Ambil ID yang sudah ada di Odoo untuk skip cepat
         existing_ids = set(LogModel.search([]).mapped("external_id"))
 
-        page = 1
         per_page = 100
         created_count = 0
-        max_id = self.last_synced_id
-        stop_paging = False
+        cursor_id = self.last_synced_id or 0
+        max_id = cursor_id
 
-        while not stop_paging:
+        while True:
             resp = requests.get(
                 f"{base_url}/api/logs",
-                params={"page": page, "per_page": per_page},
+                params={"after_id": cursor_id, "per_page": per_page},
                 headers=headers,
                 timeout=15,
             )
@@ -399,10 +407,10 @@ class IoTSyncConfig(models.Model):
             vals_list = []
             for r in rows:
                 ext_id = r["id"]
-                if ext_id <= self.last_synced_id:
-                    # Karena GET /api/logs terurut terbaru (DESC), boleh berhenti di sini
-                    stop_paging = True
-                    break
+                if ext_id > cursor_id:
+                    cursor_id = ext_id
+                if ext_id > max_id:
+                    max_id = ext_id
                 if ext_id in existing_ids:
                     continue
 
@@ -410,9 +418,18 @@ class IoTSyncConfig(models.Model):
                 mapped_reason = raw_reason if raw_reason in KNOWN_REASONS else ("other" if raw_reason else False)
                 holder = r.get("employee_name") or r.get("card_holder") or "Unknown"
 
+                raw_dir = (r.get("direction") or "").strip().lower()
+                if raw_dir in ("in", "out"):
+                    mapped_dir = raw_dir
+                elif (r.get("uid") or "").upper() == "REMOTE" or raw_reason == "remote_unlock":
+                    mapped_dir = "remote"
+                else:
+                    mapped_dir = "unknown"
+
                 vals_list.append({
                     "external_id": ext_id,
                     "tap_datetime": self._parse_wib_to_utc(r.get("timestamp")),
+                    "received_datetime": self._parse_wib_to_utc(r.get("received_at") or r.get("timestamp")),
                     "card_uid": r.get("uid") or "-",
                     "employee_name": holder,
                     "employee_id": emp_map.get(holder.strip().lower(), False),
@@ -420,13 +437,12 @@ class IoTSyncConfig(models.Model):
                     "access_level": r.get("access_level") or "-",
                     "door_name": r.get("door_name") or "Pintu Utama",
                     "external_door_id": r.get("door_id") or 0,
+                    "direction": mapped_dir,
                     "status": r.get("status") if r.get("status") in ("granted", "denied") else "denied",
                     "denied_reason": mapped_reason,
                     "raw_reason": r.get("denied_reason") or "",
                 })
                 existing_ids.add(ext_id)
-                if ext_id > max_id:
-                    max_id = ext_id
 
             if vals_list:
                 LogModel.create(vals_list)
@@ -434,7 +450,6 @@ class IoTSyncConfig(models.Model):
 
             if len(rows) < per_page:
                 break
-            page += 1
 
         self.write({
             "last_synced_id": max_id,
@@ -495,10 +510,15 @@ access_iot_sync_admin,iot.sync.config.admin,model_iot_sync_config,base.group_sys
                   decoration-success="status == 'granted'"
                   decoration-danger="status == 'denied'">
                 <field name="tap_datetime"/>
+                <field name="received_datetime" optional="hide"/>
                 <field name="card_uid"/>
                 <field name="employee_name"/>
                 <field name="division"/>
                 <field name="door_name"/>
+                <field name="direction" widget="badge"
+                       decoration-success="direction == 'in'"
+                       decoration-warning="direction == 'out'"
+                       decoration-info="direction == 'remote'"/>
                 <field name="access_level"/>
                 <field name="status" widget="badge"
                        decoration-success="status == 'granted'"
@@ -522,11 +542,16 @@ access_iot_sync_admin,iot.sync.config.admin,model_iot_sync_config,base.group_sys
                 <filter name="today" string="Hari Ini"
                         domain="[('tap_date', '=', context_today().strftime('%Y-%m-%d'))]"/>
                 <separator/>
+                <filter name="dir_in" string="Masuk (IN)" domain="[('direction', '=', 'in')]"/>
+                <filter name="dir_out" string="Keluar (OUT)" domain="[('direction', '=', 'out')]"/>
+                <filter name="dir_remote" string="Remote Web" domain="[('direction', '=', 'remote')]"/>
+                <separator/>
                 <filter name="granted" string="Granted (Berhasil)" domain="[('status', '=', 'granted')]"/>
                 <filter name="denied" string="Denied (Ditolak)" domain="[('status', '=', 'denied')]"/>
                 <filter name="no_door" string="Tidak Punya Akses Pintu" domain="[('denied_reason', '=', 'no_door_access')]"/>
 
                 <group expand="0" string="Kelompokkan Berdasarkan">
+                    <filter name="grp_direction" string="Arah" context="{'group_by': 'direction'}"/>
                     <filter name="grp_door" string="Pintu" context="{'group_by': 'door_name'}"/>
                     <filter name="grp_div" string="Divisi" context="{'group_by': 'division'}"/>
                     <filter name="grp_status" string="Status" context="{'group_by': 'status'}"/>
@@ -682,9 +707,9 @@ Setelah Tahap 1–8 lancar, jika kamu ingin membuat 1 halaman **Custom Dashboard
 
 | Level | Topik yang Dipelajari | Contoh Implementasi |
 | :--- | :--- | :--- |
-| **Menengah 1** | **Incremental Sync (`after_id`)** | Tambah filter `after_id` di `server/routers/logs.py` supaya sync jutaan baris tetap milidetik |
+| **Menengah 1** | **Monitoring & Alerting Sync** | `after_id` sudah aktif di FastAPI & dipakai di Tahap 4.2; kembangkan dengan notifikasi gagal sync atau rekap selisih `received_datetime - tap_datetime` (deteksi pintu sering offline) |
 | **Menengah 2** | **Sinkronisasi Master Karyawan** | Sinkronkan tabel `cards` ↔ `hr.employee` (matching otomatis lewat nama/email atau field custom `x_rfid_uid`) |
-| **Menengah 3** | **Integrasi Absensi (`hr.attendance`)** | Tap `granted` pertama hari itu → otomatis isi `check_in`, tap terakhir → isi `check_out` |
+| **Menengah 3** | **Integrasi Absensi (`hr.attendance`)** | Tap `granted` dengan `direction = 'in'` pertama hari itu → otomatis isi `check_in`, tap `granted` dengan `direction = 'out'` terakhir hari itu → isi `check_out` |
 | **Lanjutan** | **Custom OWL Dashboard + Chart.js** | 1 layar KPI cards + live auto-refresh timer + filter tanggal interaktif di Odoo |
 
 ---
@@ -699,3 +724,4 @@ Setelah Tahap 1–8 lancar, jika kamu ingin membuat 1 halaman **Custom Dashboard
 | Error `Invalid view` saat install di Odoo 18 | Tag `<tree>` dan field `numbercall` pada `ir.cron` dihapus di Odoo 18 | Ganti `<tree>` → `<list>`, `view_mode` → `list,...`, dan hapus `<field name="numbercall">` |
 | Perubahan XML tidak langsung berubah saat refresh | Cache view Odoo di database | Jalankan upgrade modul: menu Apps → cari modul → klik **Upgrade** (atau CLI `-u iot_access_dashboard`) |
 | Data terduplikasi saat klik Sync dua kali | Tidak ada cek `external_id` | Sudah dicegah ganda: pengecekan `existing_ids` di Python + `_sql_constraints` UNIQUE di PostgreSQL |
+| Log offline tidak ikut masuk ke Odoo | Masih pakai paginasi `page` (`timestamp DESC`) yang berhenti di `id <= last_synced_id` | Gunakan parameter `after_id` (`ORDER BY id ASC`) seperti di Tahap 4.2 agar log offline yang di-backdate tetap ditarik |
