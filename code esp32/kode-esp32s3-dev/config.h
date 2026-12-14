@@ -17,19 +17,23 @@
 #define PIN_IN_D0              4     // Data 0 (kabel Hijau) — voltage divider 5V→3.3V
 #define PIN_IN_D1              5     // Data 1 (kabel Kuning) — voltage divider 5V→3.3V
 
-// Reader KELUAR (sisi dalam pintu) — menggantikan push button
-#define PIN_OUT_D0             15    // Data 0 (kabel Hijau) — voltage divider 5V→3.3V
-#define PIN_OUT_D1             16    // Data 1 (kabel Kuning) — voltage divider 5V→3.3V
-#define ENABLE_EXIT_READER     true  // true = aktifkan reader keluar (2 reader)
+// Reader KELUAR (sisi dalam pintu — plug & play, siap dicolok kapan saja tanpa flash ulang)
+#define PIN_OUT_D0             16    // Data 0 (kabel Hijau) — voltage divider 5V→3.3V
+#define PIN_OUT_D1             17    // Data 1 (kabel Kuning) — voltage divider 5V→3.3V
+#define ENABLE_EXIT_READER     true  // true = reader keluar selalu siap (GPIO16/17 INPUT_PULLUP saat kosong)
 #define SWAP_READERS           false // true = tukar pin reader IN <-> OUT tanpa bongkar wiring
 
 // Relay — dropbolt lock
 #define PIN_RELAY              6     // Relay IN (resistor 1k seri ke IN relay)
 #define RELAY_ACTIVE_LOW       true  // true = relay module active LOW
 
-// Kontak NO break-glass darurat untuk LOG saja (-1 = nonaktif)
+// Push Button exit lama (NO ke GND) — tetap aktif selama belum dicabut (-1 = nonaktif)
+// Saat tombol ditekan: buka dropbolt + catat log BUTTON (direction=out)
+#define PIN_BTN                15
+
+// Kontak NO break-glass darurat untuk LOG saja (-1 = nonaktif sampai break-glass dipasang di GPIO7)
 // Pemutusan power dropbolt dilakukan secara hardware lewat kontak NC break-glass
-#define PIN_EMERGENCY_BTN      7
+#define PIN_EMERGENCY_BTN      -1
 
 // LED & Buzzer per reader (opsional, active LOW, set -1 jika tidak pakai)
 #define RFID_IN_LED_PIN        -1

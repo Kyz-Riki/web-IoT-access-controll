@@ -174,6 +174,7 @@ static volatile bool otaInProgress         = false; // True saat Core 0 sedang f
 uint32_t nowEpochOrZero();
 void enqueueTapLog(const char* uid, const char* status, const char* reason,
                    const char* accessLevel, Direction dir);
+void checkPushButton();
 void checkEmergencyButton();
 void pollReader(ReaderId reader, Direction dir);
 void handleCardTap(const char* uid, uint8_t bits, Direction dir, ReaderId reader);
@@ -225,7 +226,13 @@ void setup() {
   // 2. Inisialisasi Sensor Pintu
   doorSensorInit();
 
-  // 3. Inisialisasi Kontak NO Break-Glass Darurat (untuk LOG saja — buka pintu via NC hardware)
+  // 3. Inisialisasi Push Button Exit lama (tetap jalan berdampingan sampai reader keluar dipasang)
+  if (PIN_BTN >= 0) {
+    pinMode(PIN_BTN, INPUT_PULLUP);
+    Serial.printf("[Setup] ✅ Push Button exit aktif di GPIO%d (buka pintu + log dir=out)\n", PIN_BTN);
+  }
+
+  // 3b. Inisialisasi Kontak NO Break-Glass Darurat (untuk LOG saja — buka pintu via NC hardware)
   if (PIN_EMERGENCY_BTN >= 0) {
     pinMode(PIN_EMERGENCY_BTN, INPUT_PULLUP);
     Serial.printf("[Setup] ✅ Monitoring break-glass darurat aktif di GPIO%d (log only)\n", PIN_EMERGENCY_BTN);
@@ -316,7 +323,12 @@ void loop() {
     Serial.println("─────────────────────────────────────────────");
   }
 
-  // 2. Monitoring kontak NO break-glass darurat (hanya mencatat log)
+  // 2. Polling Push Button exit lama (jika aktif di GPIO15)
+  if (PIN_BTN >= 0) {
+    checkPushButton();
+  }
+
+  // 2b. Monitoring kontak NO break-glass darurat (hanya mencatat log)
   if (PIN_EMERGENCY_BTN >= 0) {
     checkEmergencyButton();
   }
@@ -347,6 +359,7 @@ void loop() {
   // 5. Cek apakah relay sedang dalam periode ignore noise (buang raw ISR, pending aman)
   if (relayIsIgnoring()) {
     wiegandDiscardRaw();
+    vTaskDelay(pdMS_TO_TICKS(5));
     return;
   }
 
@@ -355,6 +368,9 @@ void loop() {
   if (ENABLE_EXIT_READER && !relayIsIgnoring()) {
     pollReader(READER_OUT, DIR_OUT);
   }
+
+  // Jeda 5ms agar Core 1 tidak busy-loop 100% (lebih dingin & hemat daya; ISR Wiegand tetap real-time)
+  vTaskDelay(pdMS_TO_TICKS(5));
 }
 
 // ============================================
@@ -580,6 +596,42 @@ void handleCardTap(const char* uid, uint8_t bits, Direction dir, ReaderId reader
 
   Serial.println("─────────────────────────────────────────────");
   Serial.println();
+}
+
+// ============================================
+//  PUSH BUTTON EXIT (Core 1 — Transisi / Legacy GPIO15)
+// ============================================
+// Tetap berfungsi membuka pintu + mencatat log (dir=out) selama push button lama masih terpasang.
+// Saat reader KELUAR dipasang di GPIO16/17, push button boleh langsung dicabut (pin tetap HIGH).
+
+void checkPushButton() {
+  static bool lastRead  = HIGH;
+  static bool stableBtn = HIGH;
+  static unsigned long tChange = 0;
+
+  bool r = digitalRead(PIN_BTN);
+  if (r != lastRead) {
+    lastRead = r;
+    tChange  = millis();
+  }
+
+  if (millis() - tChange > BTN_DEBOUNCE_MS && r != stableBtn) {
+    stableBtn = r;
+
+    if (stableBtn == LOW && !relayIsUnlocked() && !relayIsIgnoring()) {
+      Serial.println();
+      Serial.println("─────────────────────────────────────────────");
+      Serial.printf("[Core 1] 🔘 Push Button (GPIO%d) ditekan — BUKA PINTU MANUAL (dir=out)\n", PIN_BTN);
+      if (!relayIsIgnoring()) {
+        wiegandLatchAll();
+      }
+      feedbackGranted(READER_IN);
+      relayUnlockTimed(UNLOCK_MS);
+      enqueueTapLog("BUTTON", "granted", "manual_unlock", "physical", DIR_OUT);
+      Serial.println("─────────────────────────────────────────────");
+      Serial.println();
+    }
+  }
 }
 
 // ============================================

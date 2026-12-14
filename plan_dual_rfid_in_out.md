@@ -52,8 +52,8 @@ flowchart LR
         EBTN["Break-glass darurat (2 kontak)"]
     end
     RIN -->|"GPIO4 / GPIO5"| ESP["ESP32-S3"]
-    ROUT -->|"GPIO15 / GPIO16"| ESP
-    EBTN -->|"NO ke GPIO7 (log)"| ESP
+    ROUT -->|"GPIO16 / GPIO17"| ESP
+    EBTN -->|"NO ke GPIO7 (opsional log)"| ESP
     EBTN -->|"NC seri power lock"| LOCK["Dropbolt fail-safe"]
     ESP -->|"GPIO6"| RELAY["Relay"] --> LOCK
     ESP -->|"POST /api/esp/tap + direction + tapped_at + event_id"| SRV["FastAPI Server"]
@@ -78,7 +78,7 @@ flowchart LR
 | D3 | Push button dibuang total? | **Diganti break-glass darurat** yang memutus power lock secara hardware + kontak kedua ke GPIO untuk log (§7). Push button exit biasa tidak dipakai lagi |
 | D4 | Anti-passback? | **Belum** di fase ini — cukup dicatat |
 | D5 | Registrasi kartu baru pakai reader yang mana? | **Hanya reader MASUK** (`REGISTER_READER READER_IN`). Reader KELUAR **selalu** validasi & membuka pintu, termasuk saat mode registrasi aktif (keselamatan — mode registrasi berlaku global ke semua ESP) |
-| D6 | Pin reader KELUAR | `GPIO15 (D0)` & `GPIO16 (D1)`. Hindari GPIO 0/3/45/46 (strapping), 19/20 (USB), 26–37 (flash/PSRAM), 38/48 (RGB LED). Break-glass log: `GPIO7` |
+| D6 | Pin reader KELUAR | `GPIO16 (D0)` & `GPIO17 (D1)` — agar push button lama di `GPIO15` tetap bisa berjalan *plug & play* tanpa flash ulang sebelum reader keluar dipasang. Hindari GPIO 0/3/45/46 (strapping), 19/20 (USB), 26–37 (flash/PSRAM), 38/48 (RGB LED). Break-glass log: `GPIO7` (default `-1` sampai dipasang) |
 | D7 | Validasi reader KELUAR online atau lokal? | **Local-first.** Cek whitelist lokal dulu → jika granted, **langsung buka** lalu kirim log async. Server hanya ditanya jika lokal menolak (untuk kasus D2). Orang di dalam tidak menunggu HTTP sampai 4,5 s |
 | D8 | Cross-read (kartu terbaca kedua reader) | Selain jarak fisik, **dedupe software**: UID sama terbaca di reader lain dalam `CROSS_READ_DEDUP_MS` (2000 ms) → diabaikan |
 | D9 | Waktu log offline | `tapped_at` (epoch NTP) jika jam valid; jika tidak, `age_sec` (umur event dari `millis()`) → server hitung `now - age_sec` |
@@ -93,8 +93,8 @@ flowchart LR
 |---|---|
 | VCC (Merah) | +12V DC (PSU yang sama, pastikan arus cukup untuk 2 reader + dropbolt) |
 | GND (Hitam) | GND bersama (common ground dengan ESP32) |
-| D0 (Hijau) | R 1kΩ seri → **GPIO15** → R 2kΩ ke GND (voltage divider 5V→3.3V) |
-| D1 (Kuning) | R 1kΩ seri → **GPIO16** → R 2kΩ ke GND |
+| D0 (Hijau) | R 1kΩ seri → **GPIO16** → R 2kΩ ke GND (voltage divider 5V→3.3V) |
+| D1 (Kuning) | R 1kΩ seri → **GPIO17** → R 2kΩ ke GND |
 | LED / Buzzer (opsional) | GPIO terpisah per reader, atau dibiarkan (reader auto-beep) |
 
 ### 4.2 Wiring Break-glass Darurat (pengganti push button)
@@ -140,14 +140,17 @@ inline const char* dirToStr(Direction d) { return d == DIR_OUT ? "out" : "in"; }
 // Reader MASUK (sisi luar)
 #define PIN_IN_D0        4
 #define PIN_IN_D1        5
-// Reader KELUAR (sisi dalam) — menggantikan push button
-#define PIN_OUT_D0       15
-#define PIN_OUT_D1       16
+// Reader KELUAR (sisi dalam — plug & play di GPIO16/17)
+#define PIN_OUT_D0       16
+#define PIN_OUT_D1       17
 #define ENABLE_EXIT_READER     true
 #define SWAP_READERS           false  // true jika kabel reader terbalik (tanpa bongkar wiring)
 
-// Push button exit lama dihapus. Kontak NO break-glass untuk LOG saja (-1 = nonaktif)
-#define PIN_EMERGENCY_BTN  7
+// Push button exit lama tetap aktif di GPIO15 selama masa transisi (-1 = nonaktif)
+#define PIN_BTN           15
+
+// Kontak NO break-glass untuk LOG saja (-1 = nonaktif sampai dipasang di GPIO7)
+#define PIN_EMERGENCY_BTN -1
 
 // Aturan keluar
 #define EXIT_REQUIRE_SCHEDULE  false  // false = keluar tidak cek jadwal (samakan dengan server)
