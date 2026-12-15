@@ -681,11 +681,17 @@ void networkTask(void *pvParameters) {
   bool otaStarted                 = false;
   bool lastReportedUnlocked       = (strcmp(doorGetPhysicalState(), "unlocked") == 0);
 
-  // Helper lokal untuk kirim heartbeat lengkap dengan status reader keluar
+  // Helper lokal untuk kirim heartbeat lengkap dengan status reader keluar & diagnostik pulsa
   auto sendHeartbeatWithReaders = [](char* verBuf, size_t verLen) -> bool {
     bool exitActive = wiegandIsEnabled(READER_OUT);
     int32_t exitIdle = exitActive ? (int32_t)wiegandGetLastFrameAgeSec(READER_OUT) : -1;
-    return apiSendHeartbeat(doorGetPhysicalState(), verBuf, verLen, exitActive, exitIdle);
+    WiegandDiag dIn  = wiegandPopHeartbeatDiag(READER_IN);
+    WiegandDiag dOut = wiegandPopHeartbeatDiag(READER_OUT);
+    return apiSendHeartbeat(
+      doorGetPhysicalState(), verBuf, verLen,
+      exitActive, exitIdle,
+      &dIn, exitActive ? &dOut : NULL
+    );
   };
 
   // Coba koneksi awal saat boot

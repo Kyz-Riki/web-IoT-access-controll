@@ -156,6 +156,13 @@ class EspHeartbeatRequest(BaseModel):
     max_alloc_heap: Optional[int] = None
     exit_reader: Optional[bool] = None
     reader_out_idle_s: Optional[int] = None
+    # Diagnostik sinyal Wiegand jarak jauh (tanpa Serial Monitor)
+    pulse_in_us: Optional[int] = None
+    rej_in: Optional[int] = None
+    bad_in: Optional[int] = None
+    pulse_out_us: Optional[int] = None
+    rej_out: Optional[int] = None
+    bad_out: Optional[int] = None
 
 class EspDoorStatusRequest(BaseModel):
     esp_id: str

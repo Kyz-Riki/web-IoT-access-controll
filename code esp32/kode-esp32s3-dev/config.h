@@ -97,10 +97,10 @@ const char* wifiGetDeviceId();
 #define HTTP_CONNECT_TIMEOUT_MS 1500    // Timeout TCP socket connect (ms)
 #define BTN_DEBOUNCE_MS         200     // Debounce push button (ms)
 
-// Wiegand timing (dari template.ino — lebih robust)
+// Wiegand timing (standar Wiegand 40-100 µs; 30 µs tetap membuang spike EMI < 20 µs)
 #define WG_TIMEOUT_US   30000   // Timeout antar bit terakhir (µs)
 #define WG_MAX_BITS     64      // Maksimal bit yang diterima
-#define MIN_PULSE_US    150     // Lebar minimum pulsa valid (µs)
+#define MIN_PULSE_US    30      // Lebar minimum pulsa valid (µs) — diturunkan dari 150 agar reader 40-100µs responsif
 #define MAX_PULSE_US    1500    // Lebar maksimum pulsa valid (µs)
 #define IGNORE_MS       800     // Abaikan input setelah relay berpindah
 

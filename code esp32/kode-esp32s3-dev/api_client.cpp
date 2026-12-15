@@ -227,13 +227,15 @@ bool apiSendHeartbeat(const char* doorState,
                       char* whitelistVerOut,
                       size_t verMaxLen,
                       bool exitReaderActive,
-                      int32_t readerOutIdleSec) {
+                      int32_t readerOutIdleSec,
+                      const WiegandDiag* diagIn,
+                      const WiegandDiag* diagOut) {
   if (whitelistVerOut && verMaxLen > 0) {
     whitelistVerOut[0] = '\0';
   }
 
-  char body[448];
-  StaticJsonDocument<448> doc;
+  char body[576];
+  StaticJsonDocument<576> doc;
   doc["esp_id"]         = ESP_ID;
   doc["mac_address"]    = wifiGetMacAddress();
   doc["ip_address"]     = wifiGetIP();
@@ -249,6 +251,17 @@ bool apiSendHeartbeat(const char* doorState,
   doc["exit_reader"]    = exitReaderActive;
   if (exitReaderActive && readerOutIdleSec >= 0) {
     doc["reader_out_idle_s"] = readerOutIdleSec;
+  }
+  // Diagnostik pulsa Wiegand jarak jauh (tanpa Serial Monitor)
+  if (diagIn) {
+    doc["pulse_in_us"] = diagIn->lastPulseUs;
+    doc["rej_in"]      = diagIn->rejected;
+    doc["bad_in"]      = diagIn->badFrames;
+  }
+  if (exitReaderActive && diagOut) {
+    doc["pulse_out_us"] = diagOut->lastPulseUs;
+    doc["rej_out"]      = diagOut->rejected;
+    doc["bad_out"]      = diagOut->badFrames;
   }
 
   size_t bodyLen = serializeJson(doc, body, sizeof(body));

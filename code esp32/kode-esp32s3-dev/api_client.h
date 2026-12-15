@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "types.h"
+#include "wiegand_reader.h"
 
 // ============================================
 //  API Client — Komunikasi Efisien (Zero Heap Fragmentation)
@@ -39,13 +40,15 @@ bool apiSendTapLog(const String &uid, const String &status,
                    uint32_t ageSec = 0,
                    const char* eventId = NULL);
 
-/// Kirim heartbeat ke server dengan metrik uptime, heap health, dan status reader keluar
+/// Kirim heartbeat ke server dengan metrik uptime, heap health, status reader keluar, & diagnostik pulsa
 /// Jika whitelistVerOut diberikan, versi whitelist terbaru dari server akan diisi ke buffer tsb
 bool apiSendHeartbeat(const char* doorState,
                       char* whitelistVerOut = NULL,
                       size_t verMaxLen = 0,
                       bool exitReaderActive = false,
-                      int32_t readerOutIdleSec = -1);
+                      int32_t readerOutIdleSec = -1,
+                      const WiegandDiag* diagIn = NULL,
+                      const WiegandDiag* diagOut = NULL);
 bool apiSendHeartbeat(const String &doorState);
 
 /// Kirim update status pintu ke server

@@ -573,6 +573,14 @@ async def handle_heartbeat(
 
     await db.commit()
 
+    # Log diagnostik pulsa Wiegand ke terminal server (memudahkan debug lapangan tanpa USB Serial)
+    if any(v is not None for v in (hb.pulse_in_us, hb.pulse_out_us, hb.rej_in, hb.rej_out, hb.bad_in, hb.bad_out)):
+        print(
+            f"[Wiegand Diag] {hb.esp_id} ({hb.door_name}) | "
+            f"IN: pulse={hb.pulse_in_us or 0}us rej={hb.rej_in or 0} bad={hb.bad_in or 0} | "
+            f"OUT: pulse={hb.pulse_out_us or 0}us rej={hb.rej_out or 0} bad={hb.bad_out or 0}"
+        )
+
     # Push status ke WebSocket
     if ws_manager:
         await ws_manager.broadcast({

@@ -48,8 +48,18 @@ void wiegandClearAll();
 /// Jumlah pulsa noise yang ditolak sejak pembacaan terakhir (reset otomatis)
 uint32_t wiegandGetRejectedCount(ReaderId r);
 
+/// Metrik diagnostik sinyal Wiegand per reader (dikirim via heartbeat untuk debug tanpa USB)
+struct WiegandDiag {
+  uint32_t lastPulseUs;  // Lebar pulsa terakhir yang terukur (µs)
+  uint32_t rejected;     // Pulsa ditolak filter sejak heartbeat terakhir
+  uint32_t badFrames;    // Frame rusak/bit kurang/parity gagal sejak heartbeat terakhir
+};
+
 /// Umur detik sejak frame kartu valid terakhir terbaca di reader tertentu
 /// (atau sejak boot jika belum pernah ada tap) — untuk monitoring kesehatan reader
 uint32_t wiegandGetLastFrameAgeSec(ReaderId r);
+
+/// Ambil & reset counter diagnostik heartbeat untuk reader tertentu (thread-safe lintas core)
+WiegandDiag wiegandPopHeartbeatDiag(ReaderId r);
 
 #endif // WIEGAND_READER_H

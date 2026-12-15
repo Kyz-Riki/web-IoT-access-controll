@@ -17,6 +17,9 @@ struct WiegandChannel {
   volatile uint32_t fall0;
   volatile uint32_t fall1;
   volatile uint32_t rejected;
+  volatile uint32_t lastPulseUs;
+  volatile uint32_t hbRejected;
+  volatile uint32_t hbBadFrames;
   portMUX_TYPE      mux;
   // Pending slot: frame lengkap yang sudah diamankan dari buffer ISR
   bool              pendingReady;
@@ -27,8 +30,8 @@ struct WiegandChannel {
 };
 
 static WiegandChannel _ch[READER_COUNT] = {
-  { READER_IN,  false, -1, -1, 0, 0, 0, 0, 0, 0, portMUX_INITIALIZER_UNLOCKED, false, 0, 0, false, 0 },
-  { READER_OUT, false, -1, -1, 0, 0, 0, 0, 0, 0, portMUX_INITIALIZER_UNLOCKED, false, 0, 0, false, 0 },
+  { READER_IN,  false, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, portMUX_INITIALIZER_UNLOCKED, false, 0, 0, false, 0 },
+  { READER_OUT, false, -1, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, portMUX_INITIALIZER_UNLOCKED, false, 0, 0, false, 0 },
 };
 
 // ============================================
@@ -54,6 +57,7 @@ static void IRAM_ATTR _handleEdge(WiegandChannel* ch, bool isBitOne) {
 
     if (width >= MIN_PULSE_US && width <= MAX_PULSE_US && !overlap) {
       portENTER_CRITICAL_ISR(&ch->mux);
+      ch->lastPulseUs = width;
       if (ch->bits < WG_MAX_BITS) {
         ch->data = (ch->data << 1) | (isBitOne ? 1ULL : 0ULL);
         ch->bits++;
@@ -62,7 +66,9 @@ static void IRAM_ATTR _handleEdge(WiegandChannel* ch, bool isBitOne) {
       portEXIT_CRITICAL_ISR(&ch->mux);
     } else {
       portENTER_CRITICAL_ISR(&ch->mux);
+      ch->lastPulseUs = width;
       ch->rejected++;
+      ch->hbRejected++;
       portEXIT_CRITICAL_ISR(&ch->mux);
     }
   }
@@ -115,6 +121,9 @@ static void _latchChannel(WiegandChannel &ch) {
 
   // Filter frame terlalu pendek (noise) — jangan kotori pending slot
   if (bits < 20) {
+    portENTER_CRITICAL(&ch.mux);
+    ch.hbBadFrames++;
+    portEXIT_CRITICAL(&ch.mux);
     return;
   }
 
@@ -291,6 +300,9 @@ bool wiegandTakeCard(ReaderId r, String &uidOut, uint8_t &bitsOut) {
   ch.pendingBits  = 0;
 
   if (!_parseFrame(r, data, bits, uidOut)) {
+    portENTER_CRITICAL(&ch.mux);
+    ch.hbBadFrames++;
+    portEXIT_CRITICAL(&ch.mux);
     return false;
   }
 
@@ -361,4 +373,20 @@ uint32_t wiegandGetLastFrameAgeSec(ReaderId r) {
     return (uint32_t)(millis() / 1000UL);
   }
   return (uint32_t)((millis() - lastM) / 1000UL);
+}
+
+WiegandDiag wiegandPopHeartbeatDiag(ReaderId r) {
+  WiegandDiag d = { 0, 0, 0 };
+  if (r >= READER_COUNT) return d;
+  WiegandChannel &ch = _ch[r];
+  if (!ch.enabled) return d;
+
+  portENTER_CRITICAL(&ch.mux);
+  d.lastPulseUs  = ch.lastPulseUs;
+  d.rejected     = ch.hbRejected;
+  d.badFrames    = ch.hbBadFrames;
+  ch.hbRejected  = 0;
+  ch.hbBadFrames = 0;
+  portEXIT_CRITICAL(&ch.mux);
+  return d;
 }
